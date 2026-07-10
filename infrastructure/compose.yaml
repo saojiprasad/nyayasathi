@@ -1,0 +1,270 @@
+name: nyayasathi
+
+x-gateway-env: &gateway-env
+  APP_ENV: ${APP_ENV:-development}
+  JWT_ISSUER: ${JWT_ISSUER:?set JWT_ISSUER in .env}
+  JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET in .env}
+  WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:5173}
+
+x-identity-env: &identity-env
+  APP_ENV: ${APP_ENV:-development}
+  SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:-jdbc:postgresql://postgres:5432/nyayasathi}
+  SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:-nyaya_app}
+  SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:?set SPRING_DATASOURCE_PASSWORD in .env}
+  JWT_ISSUER: ${JWT_ISSUER:?set JWT_ISSUER in .env}
+  JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET in .env}
+  FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:?set FIELD_ENCRYPTION_KEY in .env}
+  WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:5173}
+
+x-platform-env: &platform-env
+  APP_ENV: ${APP_ENV:-development}
+  SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:-jdbc:postgresql://postgres:5432/nyayasathi}
+  SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:-nyaya_app}
+  SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:?set SPRING_DATASOURCE_PASSWORD in .env}
+  REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+  KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-redpanda:9092}
+  JWT_ISSUER: ${JWT_ISSUER:?set JWT_ISSUER in .env}
+  JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET in .env}
+  INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?set INTERNAL_SERVICE_TOKEN in .env}
+  WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:5173}
+
+x-service-defaults: &service-defaults
+  restart: unless-stopped
+  networks: [app]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  postgres:
+    <<: *service-defaults
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg16}
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nyayasathi}
+      POSTGRES_USER: ${POSTGRES_USER:-nyaya_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+
+  redis:
+    <<: *service-defaults
+    image: ${REDIS_IMAGE:-redis:7.4-alpine}
+    command: [redis-server, --appendonly, "yes", --maxmemory-policy, noeviction]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redpanda:
+    <<: *service-defaults
+    image: ${REDPANDA_IMAGE:-docker.redpanda.com/redpandadata/redpanda:v24.3.12}
+    command:
+      - redpanda
+      - start
+      - --overprovisioned
+      - --smp=1
+      - --memory=768M
+      - --reserve-memory=0M
+      - --node-id=0
+      - --check=false
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
+    volumes:
+      - redpanda-data:/var/lib/redpanda/data
+    healthcheck:
+      test: [CMD-SHELL, "rpk cluster health --exit-when-healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    ports:
+      - "127.0.0.1:${KAFKA_PORT:-19092}:19092"
+
+  minio:
+    <<: *service-defaults
+    image: ${MINIO_IMAGE:-quay.io/minio/minio:RELEASE.2024-12-18T13-15-44Z}
+    command: [server, /data, --console-address, ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-local-minio}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: [CMD, mc, ready, local]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    ports:
+      - "127.0.0.1:${MINIO_API_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+
+  identity-service:
+    <<: *service-defaults
+    build:
+      context: ..
+      dockerfile: backend/identity-service/Dockerfile
+    environment:
+      <<: *identity-env
+      SERVER_PORT: 8081
+      SPRING_PROFILES_ACTIVE: dev
+      DEV_VERIFICATION_KEY: ${DEV_VERIFICATION_KEY:?set a local-only DEV_VERIFICATION_KEY in .env}
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: [CMD-SHELL, "wget -qO- http://127.0.0.1:8081/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 4s
+      retries: 20
+
+  platform-service:
+    <<: *service-defaults
+    build:
+      context: ..
+      dockerfile: backend/platform-service/Dockerfile
+    environment:
+      <<: *platform-env
+      SERVER_PORT: 8082
+      AI_SERVICE_URL: http://ai-service:8090
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
+      S3_BUCKET: ${S3_BUCKET:-nyayasathi-private}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-local-minio}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+    depends_on:
+      postgres: {condition: service_healthy}
+      redpanda: {condition: service_healthy}
+      ai-service: {condition: service_healthy}
+    healthcheck:
+      test: [CMD-SHELL, "wget -qO- http://127.0.0.1:8082/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 4s
+      retries: 20
+
+  ai-service:
+    <<: *service-defaults
+    build:
+      context: ../ai-service
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://nyaya_app:local@postgres:5432/nyayasathi}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?set INTERNAL_SERVICE_TOKEN in .env}
+      KNOWLEDGE_BACKEND: ${KNOWLEDGE_BACKEND:-demo}
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_CHAT_MODEL: ${LLM_CHAT_MODEL:-}
+      LLM_EMBEDDING_MODEL: ${LLM_EMBEDDING_MODEL:-}
+      AI_MIN_CONFIDENCE: ${AI_MIN_CONFIDENCE:-0.68}
+      AI_HIGH_RISK_CONFIDENCE: ${AI_HIGH_RISK_CONFIDENCE:-0.85}
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: [CMD-SHELL, "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health/ready')\""]
+      interval: 10s
+      timeout: 4s
+      retries: 20
+
+  gateway:
+    <<: *service-defaults
+    build:
+      context: ..
+      dockerfile: backend/gateway-service/Dockerfile
+    environment:
+      <<: *gateway-env
+      SERVER_PORT: 8080
+      IDENTITY_SERVICE_URL: http://identity-service:8081
+      PLATFORM_SERVICE_URL: http://platform-service:8082
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:5173}
+    depends_on:
+      identity-service: {condition: service_healthy}
+      platform-service: {condition: service_healthy}
+    healthcheck:
+      test: [CMD-SHELL, "wget -qO- http://127.0.0.1:8080/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 4s
+      retries: 20
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+
+  web:
+    <<: *service-defaults
+    build:
+      context: ../frontend
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8080/api/v1}
+        VITE_ENABLE_DEMO_FALLBACK: ${VITE_ENABLE_DEMO_FALLBACK:-true}
+    depends_on:
+      gateway: {condition: service_healthy}
+    ports:
+      - "${WEB_PORT:-5173}:8080"
+
+  opensearch:
+    <<: *service-defaults
+    profiles: [full]
+    image: ${OPENSEARCH_IMAGE:-opensearchproject/opensearch:2.19.1}
+    environment:
+      discovery.type: single-node
+      plugins.security.disabled: "true"
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+    ulimits:
+      memlock: {soft: -1, hard: -1}
+    healthcheck:
+      test: [CMD-SHELL, "curl -fsS http://127.0.0.1:9200/_cluster/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 30
+    ports:
+      - "127.0.0.1:${OPENSEARCH_PORT:-9200}:9200"
+
+  prometheus:
+    <<: *service-defaults
+    profiles: [observability]
+    image: ${PROMETHEUS_IMAGE:-prom/prometheus:v3.2.1}
+    command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.retention.time=15d]
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+
+  grafana:
+    <<: *service-defaults
+    profiles: [observability]
+    image: ${GRAFANA_IMAGE:-grafana/grafana:11.5.2}
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on: [prometheus]
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+
+networks:
+  app:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  redis-data:
+  redpanda-data:
+  minio-data:
+  opensearch-data:
+  prometheus-data:
+  grafana-data:

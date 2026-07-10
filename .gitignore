@@ -1,0 +1,48 @@
+# Secrets and local overrides
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+secrets/
+infrastructure/kubernetes/**/secret.yaml
+
+# Java
+**/target/
+*.class
+.mvn/timing.properties
+
+# JavaScript
+**/node_modules/
+**/dist/
+**/.vite/
+**/coverage/
+
+# Python
+**/__pycache__/
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/.venv/
+**/*.py[cod]
+
+# IDE / operating system
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Runtime data
+.local-data/
+uploads/
+logs/
+.artifacts/
+*.log
+
+# Infrastructure build outputs
+*.tfstate
+*.tfstate.*
+.terraform/
+charts/*.tgz

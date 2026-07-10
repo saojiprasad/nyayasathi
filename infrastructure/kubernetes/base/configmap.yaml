@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: runtime-config
+data:
+  APP_ENV: production
+  SERVER_FORWARD_HEADERS_STRATEGY: framework
+  IDENTITY_SERVICE_URL: http://identity:8081
+  PLATFORM_SERVICE_URL: http://platform:8082
+  AI_SERVICE_URL: http://ai:8090
+  KNOWLEDGE_BACKEND: postgres
+  LLM_PROVIDER: mock
+  JWT_ISSUER: https://auth.example.invalid
+  REDIS_URL: redis://redis.example.invalid:6379/0
+  KAFKA_BOOTSTRAP_SERVERS: kafka.example.invalid:9092
+  S3_ENDPOINT: https://object-storage.example.invalid
+  S3_BUCKET: nyayasathi-private
+  OPENSEARCH_URL: https://search.example.invalid

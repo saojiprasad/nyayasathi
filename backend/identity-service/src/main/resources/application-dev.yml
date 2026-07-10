@@ -1,0 +1,6 @@
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/dev
+app:
+  auth:
+    dev-verification-key: ${DEV_VERIFICATION_KEY}

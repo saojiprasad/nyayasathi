@@ -1,0 +1,48 @@
+server:
+  port: ${PORT:8081}
+  shutdown: graceful
+spring:
+  application:
+    name: identity-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/nyaya}
+    username: ${SPRING_DATASOURCE_USERNAME:nyaya}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:10}
+      minimum-idle: ${DB_POOL_MIN:2}
+      connection-timeout: 5000
+  flyway:
+    enabled: true
+    clean-disabled: true
+    locations: classpath:db/migration
+    validate-migration-naming: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+security:
+  jwt:
+    secret: ${JWT_ACCESS_SECRET:${AUTH_JWT_SECRET:}}
+    issuer: ${JWT_ISSUER:https://auth.nyaya.local}
+    audience: ${JWT_AUDIENCE:nyaya-api}
+    access-ttl: ${JWT_ACCESS_TTL:PT15M}
+    refresh-ttl: ${JWT_REFRESH_TTL:P30D}
+  mfa:
+    # A separate Base64-encoded 32-byte AES key; do not reuse the JWT secret.
+    encryption-key: ${FIELD_ENCRYPTION_KEY:${MFA_ENCRYPTION_KEY:}}
+app:
+  cors:
+    allowed-origins: ${WEB_ORIGIN:${ALLOWED_ORIGINS:http://localhost:5173}}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+springdoc:
+  swagger-ui:
+    path: /swagger-ui
+  api-docs:
+    path: /v3/api-docs

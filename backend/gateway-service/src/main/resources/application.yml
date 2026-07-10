@@ -1,0 +1,44 @@
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+spring:
+  application:
+    name: gateway-service
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  cloud:
+    gateway:
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
+      httpclient:
+        connect-timeout: 3000
+        response-timeout: 30s
+      routes:
+        - id: identity
+          uri: ${IDENTITY_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/v1/auth/**,/api/v1/sessions/**
+        - id: platform
+          uri: ${PLATFORM_SERVICE_URL:http://localhost:8082}
+          predicates:
+            - Path=/api/v1/**
+security:
+  jwt:
+    secret: ${JWT_ACCESS_SECRET:${AUTH_JWT_SECRET:}}
+    issuer: ${JWT_ISSUER:https://auth.nyaya.local}
+    audience: ${JWT_AUDIENCE:nyaya-api}
+app:
+  cors:
+    allowed-origins: ${WEB_ORIGIN:${ALLOWED_ORIGINS:http://localhost:5173}}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLE_RATE:0.1}

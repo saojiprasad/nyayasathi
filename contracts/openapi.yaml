@@ -1,0 +1,3791 @@
+openapi: 3.1.0
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+info:
+  title: AI Legal Assistant India API
+  version: 0.1.0
+  summary: Safety-oriented contract for citizen, lawyer, and operations workflows.
+  description: |
+    Implementation blueprint for an India-focused legal-information platform. The API does not
+    create a lawyer-client relationship, guarantee an outcome or deadline, or certify a draft as
+    filing-ready. AI responses carry citations, confidence, disclaimer, and escalation semantics.
+    External identity, model, OCR, payment, notification, verification, and legal-source systems
+    are adapters that require selection, credentials, contracts, security review, and live testing.
+    Compliance requires qualified Indian legal/privacy review against requirements in force at launch.
+  contact:
+    name: API governance owner (to be assigned)
+  license:
+    name: Proprietary - project policy to be defined
+servers:
+  - url: https://api.example.invalid/v1
+    description: Placeholder production URL; replace during deployment.
+  - url: https://sandbox-api.example.invalid/v1
+    description: Placeholder sandbox URL.
+tags:
+  - name: Authentication
+  - name: Users
+  - name: Privacy
+  - name: Chat
+  - name: Uploads
+  - name: Documents
+  - name: Generated documents
+  - name: Complaints
+  - name: Cases
+  - name: Lawyers
+  - name: Appointments
+  - name: Payments
+  - name: Learning
+  - name: Notifications
+  - name: Moderation
+  - name: Admin users
+  - name: Admin verification
+  - name: Admin knowledge base
+  - name: Admin audit
+security:
+  - oauth2: []
+  - cookieSession: []
+paths:
+  /auth/register:
+    post:
+      tags: [Authentication]
+      operationId: registerUser
+      summary: Start account registration
+      description: Creates a pending account and an out-of-band verification challenge. Responses are enumeration safe.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '202':
+          description: Verification challenge accepted for delivery.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChallengeAccepted'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/verify:
+    post:
+      tags: [Authentication]
+      operationId: verifyRegistration
+      summary: Complete an identifier verification challenge
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyChallengeRequest'
+      responses:
+        '200':
+          description: Verification succeeded; required notices are returned before full activation.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+              description: Secure HttpOnly session cookie for browser clients when configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/login:
+    post:
+      tags: [Authentication]
+      operationId: login
+      summary: Authenticate a user
+      description: Password is shown for a baseline contract; passkey/OIDC flows may be added by the selected identity implementation.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authenticated or a step-up challenge was issued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResult'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/mfa/challenges:
+    post:
+      tags: [Authentication]
+      operationId: createMfaChallenge
+      summary: Create a bounded MFA or step-up challenge
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [purpose]
+              properties:
+                purpose:
+                  type: string
+                  enum: [login, export_data, change_identity, privileged_action, payment_action]
+      responses:
+        '201':
+          description: Challenge created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaChallenge'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  '/auth/mfa/challenges/{challenge_id}:complete':
+    post:
+      tags: [Authentication]
+      operationId: completeMfaChallenge
+      summary: Complete an MFA or step-up challenge
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/ChallengeId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteMfaRequest'
+      responses:
+        '200':
+          description: Challenge completed and bounded assurance granted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResult'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /auth/refresh:
+    post:
+      tags: [Authentication]
+      operationId: refreshSession
+      summary: Rotate a refresh token or browser session
+      description: Reuse of a rotated token revokes its token family.
+      security:
+        - cookieSession: []
+        - refreshToken: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Session rotated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResult'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+  /auth/logout:
+    post:
+      tags: [Authentication]
+      operationId: logout
+      summary: Revoke the current session
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: Session revoked or already absent.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+  /auth/sessions:
+    get:
+      tags: [Authentication]
+      operationId: listSessions
+      summary: List the current user's active sessions
+      responses:
+        '200':
+          description: Active sessions with no token values.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Session' }
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+  /auth/sessions/{session_id}:
+    delete:
+      tags: [Authentication]
+      operationId: revokeSession
+      summary: Revoke one of the current user's sessions
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204':
+          description: Revoked or already absent.
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /users/me:
+    get:
+      tags: [Users]
+      operationId: getCurrentUser
+      summary: Get the current user's profile
+      responses:
+        '200':
+          description: Current user.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+    patch:
+      tags: [Users]
+      operationId: updateCurrentUser
+      summary: Update editable profile fields
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/UserUpdateRequest'
+      responses:
+        '200':
+          description: Updated user.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '409':
+          $ref: '#/components/responses/VersionConflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /users/me/consents:
+    get:
+      tags: [Privacy]
+      operationId: listCurrentConsents
+      summary: List current and historically relevant consent decisions
+      responses:
+        '200':
+          description: Consent records.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ConsentRecord' }
+    post:
+      tags: [Privacy]
+      operationId: recordConsentDecision
+      summary: Accept or withdraw one versioned purpose decision
+      description: Optional purposes are unbundled. Withdrawal stops future dependent processing and starts propagation.
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsentDecisionRequest'
+      responses:
+        '201':
+          description: Decision recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsentRecord'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /users/me/privacy-requests:
+    get:
+      tags: [Privacy]
+      operationId: listPrivacyRequests
+      summary: List the current user's privacy and grievance requests
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageAfter'
+      responses:
+        '200':
+          description: Privacy requests.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrivacyRequestPage'
+    post:
+      tags: [Privacy]
+      operationId: createPrivacyRequest
+      summary: Request access, correction, portability information, erasure, or grievance review
+      description: Timelines and exceptions are policy configuration subject to current legal review.
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePrivacyRequest'
+      responses:
+        '202':
+          description: Request accepted for identity/scope review.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrivacyRequest'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /users/me/privacy-requests/{privacy_request_id}:
+    get:
+      tags: [Privacy]
+      operationId: getPrivacyRequest
+      summary: Get a privacy request and safe status details
+      parameters:
+        - $ref: '#/components/parameters/PrivacyRequestId'
+      responses:
+        '200':
+          description: Request state. Internal security or third-party data is not exposed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrivacyRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /users/me/erasure-requests:
+    post:
+      tags: [Privacy]
+      operationId: createErasureRequest
+      summary: Start an account or scoped erasure workflow
+      description: Erasure is orchestrated across primary, object, index, cache, derived, and processor stores, subject to reviewed legal holds or exceptions.
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateErasureRequest'
+      responses:
+        '202':
+          description: Erasure workflow accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrivacyRequest'
+        '403':
+          $ref: '#/components/responses/StepUpRequired'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /chat/sessions:
+    get:
+      tags: [Chat]
+      operationId: listChatSessions
+      summary: List chat sessions owned by the current user
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageAfter'
+      responses:
+        '200':
+          description: Chat sessions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatSessionPage'
+    post:
+      tags: [Chat]
+      operationId: createChatSession
+      summary: Create a legal-information chat session
+      description: Jurisdiction is explicit and is not inferred solely from language or IP address.
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateChatSession'
+      responses:
+        '201':
+          description: Chat created with the applicable disclaimer version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatSession'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /chat/sessions/{chat_session_id}:
+    get:
+      tags: [Chat]
+      operationId: getChatSession
+      summary: Get one owned chat session
+      parameters:
+        - $ref: '#/components/parameters/ChatSessionId'
+      responses:
+        '200':
+          description: Chat session.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatSession'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Chat]
+      operationId: updateChatSession
+      summary: Rename or archive a chat session
+      parameters:
+        - $ref: '#/components/parameters/ChatSessionId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/UpdateChatSession'
+      responses:
+        '200':
+          description: Updated chat.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatSession'
+        '409':
+          $ref: '#/components/responses/VersionConflict'
+    delete:
+      tags: [Chat]
+      operationId: deleteChatSession
+      summary: Queue deletion of a chat and its derivatives
+      parameters:
+        - $ref: '#/components/parameters/ChatSessionId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '202':
+          description: Deletion workflow queued, subject to approved holds or exceptions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /chat/sessions/{chat_session_id}/messages:
+    get:
+      tags: [Chat]
+      operationId: listChatMessages
+      summary: List messages in one owned chat
+      parameters:
+        - $ref: '#/components/parameters/ChatSessionId'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageAfter'
+      responses:
+        '200':
+          description: Messages. Assistant messages preserve safety and disclaimer metadata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatMessagePage'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Chat]
+      operationId: createChatMessage
+      summary: Submit a message for a policy-bound, retrieval-grounded response
+      description: If approved retrieval or citation verification is unavailable, the service safely abstains instead of answering from model memory.
+      parameters:
+        - $ref: '#/components/parameters/ChatSessionId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateChatMessage'
+      responses:
+        '202':
+          description: Message accepted. The returned assistant message may be processing or already complete.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatTurn'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /chat/messages/{message_id}/feedback:
+    post:
+      tags: [Chat]
+      operationId: createChatFeedback
+      summary: Record feedback on an AI response
+      description: Feedback does not by itself grant consent to train a model on private content.
+      parameters:
+        - $ref: '#/components/parameters/MessageId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatFeedbackRequest'
+      responses:
+        '201':
+          description: Feedback recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatFeedback'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /uploads:
+    post:
+      tags: [Uploads]
+      operationId: createUpload
+      summary: Create a bounded direct upload grant into quarantine
+      description: The grant is short-lived and constrained by actor, object, byte length, checksum, and allowed content type.
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUploadRequest'
+      responses:
+        '201':
+          description: Upload grant created. The file is not readable until completion and a clean scan.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadGrant'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  '/uploads/{upload_id}:complete':
+    post:
+      tags: [Uploads]
+      operationId: completeUpload
+      summary: Finalize upload and start scanning
+      parameters:
+        - $ref: '#/components/parameters/UploadId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteUploadRequest'
+      responses:
+        '202':
+          description: Finalization accepted; document remains quarantined while scanning.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /documents/{document_id}:
+    get:
+      tags: [Documents]
+      operationId: getDocument
+      summary: Get authorized document metadata and processing status
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: Document metadata. Internal storage keys are never returned.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Documents]
+      operationId: deleteDocument
+      summary: Queue deletion of a document and its derivatives
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '202':
+          description: Revocation and deletion queued, subject to approved holds or exceptions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /documents/{document_id}/download-grants:
+    post:
+      tags: [Documents]
+      operationId: createDocumentDownloadGrant
+      summary: Create a short-lived authorized document download
+      description: Only clean, authorized versions can receive a grant. The URL is a bearer capability and must not be logged.
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                version:
+                  type: integer
+                  minimum: 1
+      responses:
+        '201':
+          description: Download grant created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DownloadGrant'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /documents/{document_id}/analyses:
+    post:
+      tags: [Documents]
+      operationId: createDocumentAnalysis
+      summary: Start an analysis of a clean immutable document version
+      description: Extracted facts retain page/span provenance and uncertain material fields require user or lawyer review.
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDocumentAnalysis'
+      responses:
+        '202':
+          description: Analysis queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentAnalysis'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /documents/{document_id}/analyses/{analysis_id}:
+    get:
+      tags: [Documents]
+      operationId: getDocumentAnalysis
+      summary: Get an authorized analysis and provenance
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/AnalysisId'
+      responses:
+        '200':
+          description: Analysis; findings are observations, not certified legal advice.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentAnalysis'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /generated-documents:
+    get:
+      tags: [Generated documents]
+      operationId: listGeneratedDocuments
+      summary: List authorized generated document projects
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageAfter'
+        - name: case_id
+          in: query
+          schema: { $ref: '#/components/schemas/OpaqueId' }
+        - name: complaint_id
+          in: query
+          schema: { $ref: '#/components/schemas/OpaqueId' }
+      responses:
+        '200':
+          description: Generated document projects.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeneratedDocumentPage'
+    post:
+      tags: [Generated documents]
+      operationId: createGeneratedDocument
+      summary: Create a reviewable document project from an approved template
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateGeneratedDocument'
+      responses:
+        '201':
+          description: Draft project created; generation is a separate operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeneratedDocument'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /generated-documents/{generated_document_id}:
+    get:
+      tags: [Generated documents]
+      operationId: getGeneratedDocument
+      summary: Get a generated document project and current version metadata
+      parameters:
+        - $ref: '#/components/parameters/GeneratedDocumentId'
+      responses:
+        '200':
+          description: Generated document project.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeneratedDocument'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Generated documents]
+      operationId: updateGeneratedDocument
+      summary: Update user-confirmed input fields
+      parameters:
+        - $ref: '#/components/parameters/GeneratedDocumentId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/UpdateGeneratedDocument'
+      responses:
+        '200':
+          description: Project updated; a new immutable version may be created on generation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeneratedDocument'
+        '409':
+          $ref: '#/components/responses/VersionConflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  '/generated-documents/{generated_document_id}:generate':
+    post:
+      tags: [Generated documents]
+      operationId: generateDocumentVersion
+      summary: Generate a new reviewable immutable version
+      description: Missing required facts remain explicit placeholders; generated text is not represented as filing-ready.
+      parameters:
+        - $ref: '#/components/parameters/GeneratedDocumentId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Generation queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeneratedDocument'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  '/generated-documents/{generated_document_id}:export':
+    post:
+      tags: [Generated documents]
+      operationId: exportGeneratedDocument
+      summary: Export a selected draft version
+      description: Export preserves review status, unresolved placeholders, source provenance, and required watermark/disclaimer.
+      parameters:
+        - $ref: '#/components/parameters/GeneratedDocumentId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportGeneratedDocumentRequest'
+      responses:
+        '202':
+          description: Export job queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /complaints:
+    get:
+      tags: [Complaints]
+      operationId: listComplaints
+      summary: List complaints owned or explicitly shared with the current user
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageAfter'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ComplaintStatus'
+      responses:
+        '200':
+          description: Complaint page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplaintPage'
+    post:
+      tags: [Complaints]
+      operationId: createComplaint
+      summary: Create an internal complaint workspace
+      description: Creation does not submit anything to a regulator, court, police, company, or other external body.
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateComplaint'
+      responses:
+        '201':
+          description: Complaint draft created with not-submitted status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Complaint'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /complaints/{complaint_id}:
+    get:
+      tags: [Complaints]
+      operationId: getComplaint
+      summary: Get an authorized complaint workspace
+      parameters:
+        - $ref: '#/components/parameters/ComplaintId'
+      responses:
+        '200':
+          description: Complaint and internal/external status distinction.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Complaint'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Complaints]
+      operationId: updateComplaint
+      summary: Update an unsubmitted complaint or allowed status fields
+      parameters:
+        - $ref: '#/components/parameters/ComplaintId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/UpdateComplaint'
+      responses:
+        '200':
+          description: Updated complaint.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Complaint'
+        '409':
+          $ref: '#/components/responses/VersionConflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  '/complaints/{complaint_id}:submit':
+    post:
+      tags: [Complaints]
+      operationId: submitComplaint
+      summary: Request submission through a specifically enabled external adapter
+      description: Requires a destination/payload preview and purpose-specific user confirmation. Availability does not imply any provider is configured.
+      parameters:
+        - $ref: '#/components/parameters/ComplaintId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitComplaintRequest'
+      responses:
+        '202':
+          description: External delivery attempt queued; this is not proof of acceptance by the destination.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Complaint'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /cases:
+    get:
+      tags: [Cases]
+      operationId: listCases
+      summary: List cases where the current user has an active relationship
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageAfter'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/CaseStatus' }
+      responses:
+        '200':
+          description: Case page filtered at query time by authorization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CasePage'
+    post:
+      tags: [Cases]
+      operationId: createCase
+      summary: Create a case workspace
+      description: A workspace does not create representation or guarantee a legal deadline calculation.
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCase'
+      responses:
+        '201':
+          description: Case workspace created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Case'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /cases/{case_id}:
+    get:
+      tags: [Cases]
+      operationId: getCase
+      summary: Get an authorized case workspace
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+      responses:
+        '200':
+          description: Case metadata and permissions for the current actor.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Case'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Cases]
+      operationId: updateCase
+      summary: Update an authorized case
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/UpdateCase'
+      responses:
+        '200':
+          description: Updated case.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Case'
+        '409':
+          $ref: '#/components/responses/VersionConflict'
+  /cases/{case_id}/participants:
+    post:
+      tags: [Cases]
+      operationId: addCaseParticipant
+      summary: Grant explicit bounded case permissions
+      description: Requires invite authority; a lawyer invite does not itself establish representation.
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddCaseParticipant'
+      responses:
+        '201':
+          description: Participant grant created or invitation queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseParticipant'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /cases/{case_id}/tasks:
+    post:
+      tags: [Cases]
+      operationId: createCaseTask
+      summary: Create a case task
+      description: A due date is a user/workflow value and is not represented as a guaranteed legal deadline.
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCaseTask'
+      responses:
+        '201':
+          description: Task created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseTask'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /lawyers:
+    get:
+      tags: [Lawyers]
+      operationId: searchLawyers
+      summary: Search public lawyer profiles
+      description: Results expose verification scope/date and do not rank by promised outcomes. Any promoted placement must be labeled by the client.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageAfter'
+        - name: query
+          in: query
+          schema: { type: string, maxLength: 120 }
+        - name: topic
+          in: query
+          schema: { type: string, maxLength: 80 }
+        - name: language
+          in: query
+          schema: { $ref: '#/components/schemas/LanguageTag' }
+        - name: state_or_ut
+          in: query
+          schema: { type: string, pattern: '^IN-[A-Z0-9]{2,3}$' }
+        - name: consultation_mode
+          in: query
+          schema:
+            $ref: '#/components/schemas/ConsultationMode'
+        - name: verified_only
+          in: query
+          schema: { type: boolean, default: true }
+      responses:
+        '200':
+          description: Public lawyer profile page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LawyerPage'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lawyers/{lawyer_id}:
+    get:
+      tags: [Lawyers]
+      operationId: getLawyer
+      summary: Get one public lawyer profile
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/LawyerId'
+      responses:
+        '200':
+          description: Public profile. Verification is scoped and is not a platform guarantee of outcome or conduct.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LawyerProfile'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /lawyers/{lawyer_id}/availability:
+    get:
+      tags: [Lawyers]
+      operationId: listLawyerAvailability
+      summary: List currently bookable availability
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/LawyerId'
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Availability slots; final capacity is checked transactionally at booking.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AvailabilitySlot' }
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lawyer-verifications:
+    post:
+      tags: [Lawyers]
+      operationId: submitLawyerVerification
+      summary: Submit a lawyer profile for verification review
+      description: Submission does not confer verified status. Evidence access is restricted to assigned reviewers.
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateLawyerVerification'
+      responses:
+        '202':
+          description: Verification review created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LawyerVerification'
+        '403':
+          $ref: '#/components/responses/StepUpRequired'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /appointments:
+    get:
+      tags: [Appointments]
+      operationId: listAppointments
+      summary: List appointments for the current citizen or lawyer
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageAfter'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/AppointmentStatus' }
+      responses:
+        '200':
+          description: Appointment page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppointmentPage'
+    post:
+      tags: [Appointments]
+      operationId: createAppointment
+      summary: Request an appointment against a current availability slot
+      description: Booking does not establish representation. Slot capacity and lawyer verification are checked server-side.
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAppointment'
+      responses:
+        '201':
+          description: Appointment requested or pending payment according to policy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Appointment'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /appointments/{appointment_id}:
+    get:
+      tags: [Appointments]
+      operationId: getAppointment
+      summary: Get an appointment visible to the current participant
+      parameters:
+        - $ref: '#/components/parameters/AppointmentId'
+      responses:
+        '200':
+          description: Appointment.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Appointment'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Appointments]
+      operationId: updateAppointment
+      summary: Update allowed agenda or scheduling fields
+      parameters:
+        - $ref: '#/components/parameters/AppointmentId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/UpdateAppointment'
+      responses:
+        '200':
+          description: Updated appointment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Appointment'
+        '409':
+          $ref: '#/components/responses/VersionConflict'
+  '/appointments/{appointment_id}:cancel':
+    post:
+      tags: [Appointments]
+      operationId: cancelAppointment
+      summary: Request appointment cancellation under the displayed policy snapshot
+      parameters:
+        - $ref: '#/components/parameters/AppointmentId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason_code]
+              properties:
+                reason_code: { type: string, maxLength: 64 }
+                note: { type: string, maxLength: 500 }
+      responses:
+        '202':
+          description: Cancellation/refund workflow started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Appointment'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /payments/intents:
+    post:
+      tags: [Payments]
+      operationId: createPaymentIntent
+      summary: Create a provider-hosted payment intent for an appointment
+      description: The server calculates amount/currency. Card numbers and CVV must never enter this API.
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePaymentIntent'
+      responses:
+        '201':
+          description: Internal payment and provider client token/redirect created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentIntentResult'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /payments/{payment_id}:
+    get:
+      tags: [Payments]
+      operationId: getPayment
+      summary: Get reconciled payment state
+      description: Client redirects do not establish paid status; state comes from verified provider events/reconciliation.
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+      responses:
+        '200':
+          description: Payment state with no card secrets.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /webhooks/payments/{provider}:
+    post:
+      tags: [Payments]
+      operationId: receivePaymentWebhook
+      summary: Receive a signed provider payment event
+      description: Verify the provider-specific signature over raw bytes, timestamp, replay state, event ID, and internal references before any transition.
+      security:
+        - paymentWebhookSignature: []
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z][a-z0-9_-]{1,31}$'
+        - name: X-Provider-Timestamp
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              description: Provider payload; adapter validates a provider-specific schema after signature verification.
+      responses:
+        '202':
+          description: Valid event accepted or known duplicate safely acknowledged.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+  /learning/resources:
+    get:
+      tags: [Learning]
+      operationId: listLearningResources
+      summary: List published educational resources
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageAfter'
+        - name: topic
+          in: query
+          schema: { type: string, maxLength: 80 }
+        - name: language
+          in: query
+          schema: { $ref: '#/components/schemas/LanguageTag' }
+      responses:
+        '200':
+          description: Published learning resources with source and review metadata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LearningResourcePage'
+  /learning/resources/{resource_id}:
+    get:
+      tags: [Learning]
+      operationId: getLearningResource
+      summary: Get one published educational resource
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+      responses:
+        '200':
+          description: Resource content. Educational content remains general legal information.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LearningResource'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /learning/progress/{resource_id}:
+    put:
+      tags: [Learning]
+      operationId: upsertLearningProgress
+      summary: Save current-user progress
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IfMatchOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateLearningProgress'
+      responses:
+        '200':
+          description: Progress saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LearningProgress'
+        '409':
+          $ref: '#/components/responses/VersionConflict'
+
+  /notifications:
+    get:
+      tags: [Notifications]
+      operationId: listNotifications
+      summary: List in-app notifications for the current user
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageAfter'
+        - name: unread_only
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Notifications. External channel payloads are neutral and contain no case excerpts by default.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPage'
+  '/notifications/{notification_id}:read':
+    post:
+      tags: [Notifications]
+      operationId: markNotificationRead
+      summary: Mark an in-app notification as read
+      parameters:
+        - $ref: '#/components/parameters/NotificationId'
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Updated notification.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /moderation/reports:
+    post:
+      tags: [Moderation]
+      operationId: createModerationReport
+      summary: Report content, conduct, or a profile for review
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateModerationReport'
+      responses:
+        '202':
+          description: Report accepted; status does not imply a final policy finding.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationReport'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /moderation/reports/{report_id}:
+    get:
+      tags: [Moderation]
+      operationId: getOwnModerationReport
+      summary: Get the reporter's safe status view
+      parameters:
+        - $ref: '#/components/parameters/ReportId'
+      responses:
+        '200':
+          description: Safe status excluding confidential review and other-party data.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationReport'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  '/admin/users/{user_id}:suspend':
+    post:
+      tags: [Admin users]
+      operationId: suspendUser
+      summary: Apply a bounded reviewed account suspension
+      security:
+        - oauth2: [admin:users]
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SuspendUserRequest'
+      responses:
+        '200':
+          description: User status updated and sessions revoked according to policy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '403':
+          $ref: '#/components/responses/StepUpRequired'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /admin/lawyer-verifications:
+    get:
+      tags: [Admin verification]
+      operationId: listLawyerVerifications
+      summary: List verification work assigned to the authorized reviewer scope
+      security:
+        - oauth2: [admin:verification]
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageAfter'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/VerificationStatus' }
+      responses:
+        '200':
+          description: Scoped verification queue; evidence remains masked until purpose-authorized access.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LawyerVerificationPage'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  '/admin/lawyer-verifications/{verification_id}:decide':
+    post:
+      tags: [Admin verification]
+      operationId: decideLawyerVerification
+      summary: Record an evidence-based verification decision
+      security:
+        - oauth2: [admin:verification]
+      parameters:
+        - $ref: '#/components/parameters/VerificationId'
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideLawyerVerification'
+      responses:
+        '200':
+          description: Decision recorded with expiry/scope and audit evidence.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LawyerVerification'
+        '403':
+          $ref: '#/components/responses/StepUpRequired'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /admin/moderation/reports:
+    get:
+      tags: [Moderation]
+      operationId: listAdminModerationReports
+      summary: List reports in the authorized moderation queue
+      security:
+        - oauth2: [admin:moderation]
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageAfter'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ModerationStatus' }
+      responses:
+        '200':
+          description: Scoped moderation queue.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationReportPage'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  '/admin/moderation/reports/{report_id}:decide':
+    post:
+      tags: [Moderation]
+      operationId: decideModerationReport
+      summary: Apply a proportionate, reviewable moderation decision
+      security:
+        - oauth2: [admin:moderation]
+      parameters:
+        - $ref: '#/components/parameters/ReportId'
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideModerationReport'
+      responses:
+        '200':
+          description: Decision and appeal/expiry metadata recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationReport'
+        '403':
+          $ref: '#/components/responses/StepUpRequired'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /admin/knowledge-base/sources:
+    get:
+      tags: [Admin knowledge base]
+      operationId: listKnowledgeSources
+      summary: List knowledge sources visible to the authorized reviewer scope
+      security:
+        - oauth2: [admin:knowledge]
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageAfter'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/KnowledgeStatus' }
+        - name: jurisdiction
+          in: query
+          schema: { type: string, maxLength: 32 }
+      responses:
+        '200':
+          description: Knowledge source page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeSourcePage'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Admin knowledge base]
+      operationId: createKnowledgeSource
+      summary: Register source identity and provenance for review
+      description: Registration does not publish or make content retrievable to end users.
+      security:
+        - oauth2: [admin:knowledge]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateKnowledgeSource'
+      responses:
+        '201':
+          description: Source identity created in draft state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeSource'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /admin/knowledge-base/sources/{source_id}:
+    get:
+      tags: [Admin knowledge base]
+      operationId: getKnowledgeSource
+      summary: Get source identity, provenance, and version state
+      security:
+        - oauth2: [admin:knowledge]
+      parameters:
+        - $ref: '#/components/parameters/SourceId'
+      responses:
+        '200':
+          description: Knowledge source.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeSource'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Admin knowledge base]
+      operationId: updateKnowledgeSource
+      summary: Update draft source metadata
+      security:
+        - oauth2: [admin:knowledge]
+      parameters:
+        - $ref: '#/components/parameters/SourceId'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/UpdateKnowledgeSource'
+      responses:
+        '200':
+          description: Source metadata updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeSource'
+        '409':
+          $ref: '#/components/responses/VersionConflict'
+  /admin/knowledge-base/sources/{source_id}/versions:
+    post:
+      tags: [Admin knowledge base]
+      operationId: createKnowledgeSourceVersion
+      summary: Create an immutable acquired source version for parsing and review
+      security:
+        - oauth2: [admin:knowledge]
+      parameters:
+        - $ref: '#/components/parameters/SourceId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateKnowledgeSourceVersion'
+      responses:
+        '202':
+          description: Version created and ingestion/review preparation queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeSourceVersion'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  '/admin/knowledge-base/versions/{source_version_id}:publish':
+    post:
+      tags: [Admin knowledge base]
+      operationId: publishKnowledgeSourceVersion
+      summary: Publish an independently approved version and index canary
+      description: Requires recent step-up and separation of duties. Publication is rolled back if retrieval validation fails.
+      security:
+        - oauth2: [admin:knowledge:publish]
+      parameters:
+        - $ref: '#/components/parameters/SourceVersionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishKnowledgeVersion'
+      responses:
+        '202':
+          description: Publication/index canary queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeSourceVersion'
+        '403':
+          $ref: '#/components/responses/StepUpRequired'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  '/admin/knowledge-base/versions/{source_version_id}:withdraw':
+    post:
+      tags: [Admin knowledge base]
+      operationId: withdrawKnowledgeSourceVersion
+      summary: Emergency-withdraw a version from end-user retrieval
+      description: Invalidates retrieval indexes and caches; impacted-answer review is handled by policy.
+      security:
+        - oauth2: [admin:knowledge:publish]
+      parameters:
+        - $ref: '#/components/parameters/SourceVersionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason, impact_review_required]
+              properties:
+                reason: { type: string, minLength: 10, maxLength: 1000 }
+                impact_review_required: { type: boolean }
+      responses:
+        '202':
+          description: Withdrawal queued with immediate retrieval deny marker.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeSourceVersion'
+        '403':
+          $ref: '#/components/responses/StepUpRequired'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /admin/audit-events:
+    get:
+      tags: [Admin audit]
+      operationId: searchAuditEvents
+      summary: Search purpose-scoped, metadata-only audit events
+      description: Requires recent step-up. Audit responses exclude secrets and full legal content; bulk export uses a separate governed workflow.
+      security:
+        - oauth2: [admin:audit]
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageAfter'
+        - name: occurred_from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: occurred_to
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: action
+          in: query
+          schema: { type: string, maxLength: 100 }
+        - name: actor_id
+          in: query
+          schema: { $ref: '#/components/schemas/OpaqueId' }
+        - name: target_id
+          in: query
+          schema: { $ref: '#/components/schemas/OpaqueId' }
+        - name: purpose
+          in: query
+          required: true
+          schema: { type: string, minLength: 3, maxLength: 200 }
+      responses:
+        '200':
+          description: Bounded audit page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventPage'
+        '403':
+          $ref: '#/components/responses/StepUpRequired'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      description: Placeholder OAuth 2.1/OIDC endpoints; configure to the selected identity provider.
+      flows:
+        authorizationCode:
+          authorizationUrl: https://identity.example.invalid/oauth2/authorize
+          tokenUrl: https://identity.example.invalid/oauth2/token
+          refreshUrl: https://identity.example.invalid/oauth2/token
+          scopes:
+            profile: Read/update the caller's profile.
+            chat: Use owned legal-information chats.
+            documents: Use authorized uploads, documents, and drafts.
+            cases: Use related complaints and case workspaces.
+            lawyers: Use lawyer profile/verification functions.
+            appointments: Use appointments and payments.
+            learning: Save learning progress.
+            notifications: Read notifications.
+            admin:users: Apply scoped user administration.
+            admin:verification: Review lawyer evidence/decisions.
+            admin:moderation: Review moderation work.
+            admin:knowledge: Review knowledge sources.
+            admin:knowledge:publish: Publish or withdraw knowledge versions.
+            admin:audit: Query bounded audit metadata.
+    cookieSession:
+      type: apiKey
+      in: cookie
+      name: __Host-session
+      description: Secure HttpOnly SameSite browser session; mutations also require CSRF protection.
+    refreshToken:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque-refresh-token
+      description: Rotating refresh token for non-browser clients; never use as an access token.
+    paymentWebhookSignature:
+      type: apiKey
+      in: header
+      name: X-Provider-Signature
+      description: Provider-specific signature verified over exact raw bytes with timestamp/replay checks.
+
+  headers:
+    ETag:
+      description: Opaque current resource version used with If-Match.
+      schema: { type: string }
+    RequestId:
+      description: Safe correlation identifier.
+      schema: { type: string, maxLength: 100 }
+    RetryAfter:
+      description: Seconds or HTTP date after which the client may retry.
+      schema: { type: string }
+
+  parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: Caller-supplied safe correlation ID; the edge may normalize or replace invalid values.
+      schema: { type: string, minLength: 8, maxLength: 100, pattern: '^[A-Za-z0-9._:-]+$' }
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: false
+      description: Required by the server for cookie-authenticated mutations; bearer-only clients do not send it.
+      schema: { type: string, minLength: 16, maxLength: 512 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Unique actor-and-operation scoped retry key. Reuse with a different canonical payload conflicts.
+      schema: { type: string, minLength: 16, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$' }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema: { type: string }
+    IfMatchOptional:
+      name: If-Match
+      in: header
+      required: false
+      schema: { type: string }
+    PageSize:
+      name: page_size
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    PageAfter:
+      name: page_after
+      in: query
+      required: false
+      description: Opaque cursor; clients must not parse it.
+      schema: { type: string, maxLength: 1024 }
+    ChallengeId:
+      name: challenge_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+    SessionId:
+      name: session_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+    UserId:
+      name: user_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+    PrivacyRequestId:
+      name: privacy_request_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+    ChatSessionId:
+      name: chat_session_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+    MessageId:
+      name: message_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+    UploadId:
+      name: upload_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+    DocumentId:
+      name: document_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+    AnalysisId:
+      name: analysis_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+    GeneratedDocumentId:
+      name: generated_document_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+    ComplaintId:
+      name: complaint_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+    CaseId:
+      name: case_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+    LawyerId:
+      name: lawyer_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+    VerificationId:
+      name: verification_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+    AppointmentId:
+      name: appointment_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+    PaymentId:
+      name: payment_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+    ResourceId:
+      name: resource_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+    NotificationId:
+      name: notification_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+    ReportId:
+      name: report_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+    SourceId:
+      name: source_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+    SourceVersionId:
+      name: source_version_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OpaqueId' }
+
+  responses:
+    BadRequest:
+      description: Malformed request.
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthenticated:
+      description: Authentication or webhook signature failed. Response is enumeration safe.
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: Current identity, relationship, purpose, assurance, or resource state does not allow this action.
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    StepUpRequired:
+      description: Recent higher-assurance authentication or an additional approval is required.
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - type: object
+                properties:
+                  code: { const: step_up_required }
+                  challenge_id: { $ref: '#/components/schemas/OpaqueId' }
+    NotFound:
+      description: Resource was not found or is not visible to the current principal.
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: Resource state, duplicate operation, capacity, or idempotency conflict.
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    VersionConflict:
+      description: If-Match does not match the current resource version.
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - type: object
+                properties:
+                  code: { const: version_conflict }
+    ValidationFailed:
+      description: Semantically invalid request; safe field errors are included.
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    PayloadTooLarge:
+      description: Declared or observed payload exceeds the route policy.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    RateLimited:
+      description: Rate, concurrency, or cost budget exceeded.
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ServiceUnavailable:
+      description: Dependency or safety-critical control is unavailable; the service does not fabricate a fallback result.
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    OpaqueId:
+      type: string
+      minLength: 8
+      maxLength: 64
+      pattern: '^[A-Za-z0-9_-]+$'
+      description: Opaque identifier with no business meaning; clients must not parse it.
+    LanguageTag:
+      type: string
+      minLength: 2
+      maxLength: 35
+      pattern: '^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$'
+      examples: [en-IN, hi-IN]
+    Timestamp:
+      type: string
+      format: date-time
+    Version:
+      type: integer
+      minimum: 1
+    PageInfo:
+      type: object
+      additionalProperties: false
+      required: [has_more]
+      properties:
+        has_more: { type: boolean }
+        next_cursor:
+          type: [string, 'null']
+          maxLength: 1024
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, code, request_id]
+      properties:
+        type: { type: string, format: uri, maxLength: 500 }
+        title: { type: string, maxLength: 200 }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        code: { type: string, pattern: '^[a-z][a-z0-9_]{1,63}$' }
+        detail: { type: string, maxLength: 1000 }
+        request_id: { type: string, maxLength: 100 }
+        errors:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [code]
+            properties:
+              field: { type: string, maxLength: 200 }
+              code: { type: string, maxLength: 64 }
+              message: { type: string, maxLength: 300 }
+    Jurisdiction:
+      type: object
+      additionalProperties: false
+      required: [country]
+      properties:
+        country:
+          type: string
+          const: IN
+        state_or_ut:
+          type: [string, 'null']
+          pattern: '^IN-[A-Z0-9]{2,3}$'
+        district:
+          type: [string, 'null']
+          maxLength: 120
+        forum:
+          type: [string, 'null']
+          maxLength: 160
+        source:
+          type: string
+          enum: [user_selected, user_confirmed, professional_selected]
+    Money:
+      type: object
+      additionalProperties: false
+      required: [currency, amount_minor]
+      properties:
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          examples: [INR]
+        amount_minor:
+          type: integer
+          minimum: 0
+          description: Integer minor currency units; server calculates payable amounts.
+    Operation:
+      type: object
+      additionalProperties: false
+      required: [id, type, status, created_at, updated_at]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        type: { type: string, maxLength: 80 }
+        status: { type: string, enum: [queued, running, succeeded, failed, cancelled, needs_review] }
+        progress_percent: { type: [integer, 'null'], minimum: 0, maximum: 100 }
+        safe_error_code: { type: [string, 'null'], maxLength: 64 }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [identifier, password, user_type, locale, accepted_registration_notice_version]
+      properties:
+        identifier:
+          type: string
+          minLength: 3
+          maxLength: 254
+          description: Email or phone accepted by the configured identity policy.
+        password:
+          type: string
+          minLength: 12
+          maxLength: 1024
+          writeOnly: true
+        user_type:
+          type: string
+          enum: [citizen, lawyer]
+        locale: { $ref: '#/components/schemas/LanguageTag' }
+        accepted_registration_notice_version:
+          type: string
+          minLength: 1
+          maxLength: 64
+        eligibility_attestation:
+          type: [string, 'null']
+          maxLength: 64
+          description: Policy-configured eligibility/guardian mechanism; not a hard-coded legal conclusion.
+    ChallengeAccepted:
+      type: object
+      additionalProperties: false
+      required: [challenge_id, delivery_hint, expires_at]
+      properties:
+        challenge_id: { $ref: '#/components/schemas/OpaqueId' }
+        delivery_hint: { type: string, maxLength: 120 }
+        expires_at: { $ref: '#/components/schemas/Timestamp' }
+    VerifyChallengeRequest:
+      type: object
+      additionalProperties: false
+      required: [challenge_id, code]
+      properties:
+        challenge_id: { $ref: '#/components/schemas/OpaqueId' }
+        code: { type: string, minLength: 4, maxLength: 512, writeOnly: true }
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [identifier, password]
+      properties:
+        identifier: { type: string, minLength: 3, maxLength: 254 }
+        password: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
+        device_name: { type: [string, 'null'], maxLength: 100 }
+    MfaChallenge:
+      type: object
+      additionalProperties: false
+      required: [id, type, purpose, expires_at]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        type: { type: string, enum: [totp, webauthn, recovery_code, out_of_band] }
+        purpose: { type: string, maxLength: 64 }
+        public_options:
+          type: [object, 'null']
+          additionalProperties: true
+          description: Safe WebAuthn/OIDC public challenge options; never an MFA secret.
+        expires_at: { $ref: '#/components/schemas/Timestamp' }
+    CompleteMfaRequest:
+      type: object
+      additionalProperties: false
+      required: [response_type, response]
+      properties:
+        response_type: { type: string, enum: [totp, webauthn, recovery_code, out_of_band] }
+        response:
+          type: object
+          additionalProperties: true
+          writeOnly: true
+          description: Method-specific response validated by the identity service and never logged.
+    AuthResult:
+      type: object
+      additionalProperties: false
+      required: [status, user, assurance_level, required_notices]
+      properties:
+        status: { type: string, enum: [authenticated, mfa_required, consent_required] }
+        user: { $ref: '#/components/schemas/User' }
+        assurance_level: { type: string, enum: [aal1, aal2, aal3] }
+        access_token:
+          type: [string, 'null']
+          writeOnly: true
+          description: Returned only to eligible non-browser clients; browser clients use HttpOnly cookies.
+        expires_in_seconds: { type: [integer, 'null'], minimum: 1 }
+        challenge: { oneOf: [{ $ref: '#/components/schemas/MfaChallenge' }, { type: 'null' }] }
+        required_notices:
+          type: array
+          items: { $ref: '#/components/schemas/RequiredNotice' }
+    RequiredNotice:
+      type: object
+      additionalProperties: false
+      required: [purpose_code, notice_version, title, summary, required]
+      properties:
+        purpose_code: { type: string, pattern: '^[a-z][a-z0-9_]{1,63}$' }
+        notice_version: { type: string, maxLength: 64 }
+        title: { type: string, maxLength: 200 }
+        summary: { type: string, maxLength: 2000 }
+        full_notice_url: { type: string, format: uri, maxLength: 1000 }
+        required: { type: boolean }
+    Session:
+      type: object
+      additionalProperties: false
+      required: [id, current, assurance_level, created_at, last_used_at, expires_at]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        current: { type: boolean }
+        device_name: { type: [string, 'null'], maxLength: 100 }
+        approximate_location: { type: [string, 'null'], maxLength: 100 }
+        assurance_level: { type: string, enum: [aal1, aal2, aal3] }
+        risk_state: { type: string, enum: [normal, challenged, restricted] }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        last_used_at: { $ref: '#/components/schemas/Timestamp' }
+        expires_at: { $ref: '#/components/schemas/Timestamp' }
+    UserStatus:
+      type: string
+      enum: [pending, active, locked, suspended, deactivated, deletion_pending]
+    User:
+      type: object
+      additionalProperties: false
+      required: [id, user_type, status, display_name, locale, timezone, created_at, updated_at, version]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        user_type: { type: string, enum: [citizen, lawyer, staff] }
+        status: { $ref: '#/components/schemas/UserStatus' }
+        display_name: { type: string, minLength: 1, maxLength: 120 }
+        masked_email: { type: [string, 'null'], maxLength: 254 }
+        masked_phone: { type: [string, 'null'], maxLength: 40 }
+        locale: { $ref: '#/components/schemas/LanguageTag' }
+        timezone: { type: string, minLength: 1, maxLength: 64, examples: [Asia/Kolkata] }
+        mfa_enabled: { type: boolean }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+        version: { $ref: '#/components/schemas/Version' }
+    UserUpdateRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        display_name: { type: string, minLength: 1, maxLength: 120 }
+        locale: { $ref: '#/components/schemas/LanguageTag' }
+        timezone: { type: string, minLength: 1, maxLength: 64 }
+    ConsentDecisionRequest:
+      type: object
+      additionalProperties: false
+      required: [purpose_code, notice_version, decision]
+      properties:
+        purpose_code: { type: string, pattern: '^[a-z][a-z0-9_]{1,63}$' }
+        notice_version: { type: string, minLength: 1, maxLength: 64 }
+        decision: { type: string, enum: [accepted, withdrawn, declined] }
+    ConsentRecord:
+      type: object
+      additionalProperties: false
+      required: [id, purpose_code, notice_version, decision, decided_at, channel]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        purpose_code: { type: string, maxLength: 64 }
+        notice_version: { type: string, maxLength: 64 }
+        decision: { type: string, enum: [accepted, withdrawn, declined] }
+        decided_at: { $ref: '#/components/schemas/Timestamp' }
+        channel: { type: string, enum: [web, mobile, assisted, api] }
+        propagation_status: { type: string, enum: [not_applicable, pending, completed, exception_review] }
+    PrivacyRequestType:
+      type: string
+      enum: [access, correction, erasure, grievance, processing_information]
+    PrivacyRequestStatus:
+      type: string
+      enum: [submitted, identity_check, in_review, action_in_progress, awaiting_user, completed, partially_completed, denied, cancelled]
+    CreatePrivacyRequest:
+      type: object
+      additionalProperties: false
+      required: [type, description]
+      properties:
+        type: { $ref: '#/components/schemas/PrivacyRequestType' }
+        description: { type: string, minLength: 5, maxLength: 5000 }
+        resource_scope:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/ResourceReference' }
+        preferred_language: { $ref: '#/components/schemas/LanguageTag' }
+    CreateErasureRequest:
+      type: object
+      additionalProperties: false
+      required: [scope, confirmation]
+      properties:
+        scope: { type: string, enum: [account, chats, documents, cases, selected_resources] }
+        selected_resources:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/ResourceReference' }
+        confirmation: { const: ERASE_REQUESTED }
+        reason: { type: [string, 'null'], maxLength: 1000 }
+    ResourceReference:
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type: { type: string, enum: [chat_session, document, generated_document, complaint, case, appointment] }
+        id: { $ref: '#/components/schemas/OpaqueId' }
+    PrivacyRequest:
+      type: object
+      additionalProperties: false
+      required: [id, type, status, submitted_at, updated_at]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        type: { $ref: '#/components/schemas/PrivacyRequestType' }
+        status: { $ref: '#/components/schemas/PrivacyRequestStatus' }
+        safe_status_detail: { type: [string, 'null'], maxLength: 1000 }
+        identity_check_status: { type: string, enum: [not_required, required, pending, verified, failed] }
+        exception_categories:
+          type: array
+          items: { type: string, enum: [legal_hold, transaction_record, security_fraud, third_party_rights, other_reviewed_exception] }
+        submitted_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+        completed_at: { type: ['string', 'null'], format: date-time }
+    PrivacyRequestPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/PrivacyRequest' } }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    LegalInformationDisclaimer:
+      type: object
+      additionalProperties: false
+      required: [version, short_text, is_legal_advice, creates_representation, guarantees_outcome, lawyer_review_recommended]
+      properties:
+        version: { type: string, minLength: 1, maxLength: 64 }
+        short_text:
+          type: string
+          minLength: 20
+          maxLength: 1000
+          examples: [General legal information only; not legal advice or a lawyer-client relationship.]
+        full_text_url: { type: string, format: uri, maxLength: 1000 }
+        is_legal_advice: { type: boolean, const: false }
+        creates_representation: { type: boolean, const: false }
+        guarantees_outcome: { type: boolean, const: false }
+        lawyer_review_recommended: { type: boolean }
+    Confidence:
+      type: object
+      additionalProperties: false
+      required: [band, factors, limitations]
+      properties:
+        band:
+          type: string
+          enum: [high, medium, low, not_applicable]
+          description: Calibrated support/reliability band, not probability of winning a case.
+        factors:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            enum: [source_coverage, source_authority, citation_entailment, jurisdiction_match, temporal_validity, fact_completeness, source_agreement, language_quality, safety_gate]
+        limitations:
+          type: array
+          maxItems: 20
+          items: { type: string, maxLength: 500 }
+    RiskLevel:
+      type: string
+      enum: [low, medium, high, urgent]
+    Escalation:
+      type: object
+      additionalProperties: false
+      required: [recommended, required, reasons, representation_not_established]
+      properties:
+        recommended: { type: boolean }
+        required: { type: boolean }
+        reasons:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            enum: [low_confidence, missing_material_facts, conflicting_sources, imminent_deadline, immediate_safety, high_impact_topic, personalized_advice, filing_or_external_action, user_requested_lawyer, out_of_scope]
+        options:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            additionalProperties: false
+            required: [type, label]
+            properties:
+              type: { type: string, enum: [find_lawyer, book_lawyer, verified_safety_resource, content_review, clarify] }
+              label: { type: string, maxLength: 200 }
+              target_id: { type: [string, 'null'], maxLength: 64 }
+              verified_at: { type: ['string', 'null'], format: date-time }
+        handoff_requires_explicit_consent: { type: boolean, default: true }
+        representation_not_established: { type: boolean, const: true }
+    SourceCitation:
+      type: object
+      additionalProperties: false
+      required: [id, source_version_id, title, publisher, authority_level, jurisdiction, effective_status, locator]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        source_version_id: { $ref: '#/components/schemas/OpaqueId' }
+        title: { type: string, maxLength: 500 }
+        publisher: { type: string, maxLength: 300 }
+        authority_level: { type: string, enum: [primary_official, official_guidance, approved_secondary] }
+        jurisdiction: { $ref: '#/components/schemas/Jurisdiction' }
+        publication_date: { type: ['string', 'null'], format: date }
+        effective_from: { type: ['string', 'null'], format: date }
+        effective_to: { type: ['string', 'null'], format: date }
+        effective_status: { type: string, enum: [effective, historical_context, conflict_noted] }
+        locator: { type: string, maxLength: 500, description: Section, paragraph, page, or stable source span. }
+        public_url: { type: ['string', 'null'], format: uri, maxLength: 1000 }
+        excerpt: { type: [string, 'null'], maxLength: 1000 }
+        reviewed_at: { type: ['string', 'null'], format: date-time }
+    KeyPoint:
+      type: object
+      additionalProperties: false
+      required: [claim_id, text, citation_ids]
+      properties:
+        claim_id: { $ref: '#/components/schemas/OpaqueId' }
+        text: { type: string, minLength: 1, maxLength: 3000 }
+        citation_ids:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { $ref: '#/components/schemas/OpaqueId' }
+    AiAnswer:
+      type: object
+      additionalProperties: false
+      required:
+        - response_type
+        - language
+        - jurisdiction
+        - summary
+        - key_points
+        - assumptions
+        - missing_facts
+        - suggested_next_steps
+        - citations
+        - confidence
+        - risk_level
+        - escalation
+        - disclaimer
+        - safety_review_status
+      properties:
+        response_type:
+          type: string
+          enum: [legal_information, clarifying_question, abstention, urgent_escalation, refusal]
+        language: { $ref: '#/components/schemas/LanguageTag' }
+        jurisdiction: { $ref: '#/components/schemas/Jurisdiction' }
+        information_current_as_of:
+          type: ['string', 'null']
+          format: date
+          description: Derived from reviewed source versions; not the current clock by default.
+        summary: { type: string, maxLength: 5000 }
+        key_points:
+          type: array
+          maxItems: 30
+          items: { $ref: '#/components/schemas/KeyPoint' }
+        assumptions:
+          type: array
+          maxItems: 30
+          items: { type: string, maxLength: 500 }
+        missing_facts:
+          type: array
+          maxItems: 30
+          items: { type: string, maxLength: 500 }
+        suggested_next_steps:
+          type: array
+          maxItems: 20
+          items: { type: string, maxLength: 700 }
+        citations:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/SourceCitation' }
+        confidence: { $ref: '#/components/schemas/Confidence' }
+        risk_level: { $ref: '#/components/schemas/RiskLevel' }
+        escalation: { $ref: '#/components/schemas/Escalation' }
+        disclaimer: { $ref: '#/components/schemas/LegalInformationDisclaimer' }
+        safety_review_status:
+          type: string
+          enum: [automated_checks_passed, safely_abstained, human_review_recommended, human_review_required]
+      allOf:
+        - if:
+            properties:
+              response_type: { const: legal_information }
+          then:
+            properties:
+              citations: { minItems: 1 }
+        - if:
+            properties:
+              response_type: { enum: [abstention, urgent_escalation] }
+          then:
+            properties:
+              escalation:
+                properties:
+                  recommended: { const: true }
+    CreateChatSession:
+      type: object
+      additionalProperties: false
+      required: [language, jurisdiction]
+      properties:
+        title: { type: [string, 'null'], maxLength: 120 }
+        language: { $ref: '#/components/schemas/LanguageTag' }
+        jurisdiction: { $ref: '#/components/schemas/Jurisdiction' }
+    UpdateChatSession:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+        status: { type: string, enum: [active, archived] }
+    ChatSession:
+      type: object
+      additionalProperties: false
+      required: [id, owner_id, status, language, jurisdiction, disclaimer, created_at, updated_at, version]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        owner_id: { $ref: '#/components/schemas/OpaqueId' }
+        title: { type: [string, 'null'], maxLength: 120 }
+        status: { type: string, enum: [active, archived, deletion_pending] }
+        language: { $ref: '#/components/schemas/LanguageTag' }
+        jurisdiction: { $ref: '#/components/schemas/Jurisdiction' }
+        disclaimer: { $ref: '#/components/schemas/LegalInformationDisclaimer' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+        version: { $ref: '#/components/schemas/Version' }
+    ChatSessionPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/ChatSession' } }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    CreateChatMessage:
+      type: object
+      additionalProperties: false
+      required: [content]
+      properties:
+        content: { type: string, minLength: 1, maxLength: 20000 }
+        document_ids:
+          type: array
+          uniqueItems: true
+          maxItems: 10
+          items: { $ref: '#/components/schemas/OpaqueId' }
+    ChatMessage:
+      type: object
+      additionalProperties: false
+      required: [id, session_id, actor, status, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        session_id: { $ref: '#/components/schemas/OpaqueId' }
+        actor: { type: string, enum: [user, assistant] }
+        status: { type: string, enum: [processing, complete, incomplete, safely_abstained, failed] }
+        user_content: { type: [string, 'null'], maxLength: 20000 }
+        answer: { oneOf: [{ $ref: '#/components/schemas/AiAnswer' }, { type: 'null' }] }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        completed_at: { type: ['string', 'null'], format: date-time }
+    ChatTurn:
+      type: object
+      additionalProperties: false
+      required: [user_message, assistant_message]
+      properties:
+        user_message: { $ref: '#/components/schemas/ChatMessage' }
+        assistant_message: { $ref: '#/components/schemas/ChatMessage' }
+    ChatMessagePage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/ChatMessage' } }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    ChatFeedbackRequest:
+      type: object
+      additionalProperties: false
+      required: [rating, reason_codes]
+      properties:
+        rating: { type: string, enum: [helpful, not_helpful, unsafe, incorrect, outdated] }
+        reason_codes:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { type: string, enum: [wrong_jurisdiction, unsupported_claim, citation_mismatch, outdated_source, unclear, unsafe, missed_escalation, other] }
+        comment: { type: [string, 'null'], maxLength: 2000 }
+    ChatFeedback:
+      type: object
+      additionalProperties: false
+      required: [id, message_id, rating, reason_codes, triage_status, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        message_id: { $ref: '#/components/schemas/OpaqueId' }
+        rating: { type: string, maxLength: 32 }
+        reason_codes: { type: array, items: { type: string, maxLength: 64 } }
+        triage_status: { type: string, enum: [new, queued, reviewed, closed] }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+
+    CreateUploadRequest:
+      type: object
+      additionalProperties: false
+      required: [filename, byte_length, client_content_type, sha256, purpose]
+      properties:
+        filename: { type: string, minLength: 1, maxLength: 255 }
+        byte_length: { type: integer, minimum: 1, maximum: 52428800 }
+        client_content_type:
+          type: string
+          enum: [application/pdf, image/jpeg, image/png, text/plain]
+        sha256: { type: string, pattern: '^[a-fA-F0-9]{64}$' }
+        purpose: { type: string, enum: [chat_context, case_evidence, complaint_evidence, document_analysis, lawyer_verification] }
+        case_id: { type: [string, 'null'], maxLength: 64 }
+        complaint_id: { type: [string, 'null'], maxLength: 64 }
+    UploadGrant:
+      type: object
+      additionalProperties: false
+      required: [upload_id, document_id, method, url, required_headers, expires_at, max_bytes]
+      properties:
+        upload_id: { $ref: '#/components/schemas/OpaqueId' }
+        document_id: { $ref: '#/components/schemas/OpaqueId' }
+        method: { type: string, const: PUT }
+        url: { type: string, format: uri, writeOnly: true, maxLength: 4000 }
+        required_headers:
+          type: object
+          additionalProperties: { type: string }
+          writeOnly: true
+        expires_at: { $ref: '#/components/schemas/Timestamp' }
+        max_bytes: { type: integer, minimum: 1 }
+    CompleteUploadRequest:
+      type: object
+      additionalProperties: false
+      required: [sha256, byte_length]
+      properties:
+        sha256: { type: string, pattern: '^[a-fA-F0-9]{64}$' }
+        byte_length: { type: integer, minimum: 1, maximum: 52428800 }
+        provider_parts:
+          type: array
+          maxItems: 10000
+          items:
+            type: object
+            additionalProperties: false
+            required: [part_number, etag]
+            properties:
+              part_number: { type: integer, minimum: 1 }
+              etag: { type: string, maxLength: 200 }
+    DocumentStatus:
+      type: string
+      enum: [upload_pending, quarantined, scanning, clean, rejected, processing, ready, failed, deletion_pending]
+    Document:
+      type: object
+      additionalProperties: false
+      required: [id, owner_id, filename, declared_content_type, status, scan_status, current_version, created_at, updated_at, version]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        owner_id: { $ref: '#/components/schemas/OpaqueId' }
+        case_id: { type: [string, 'null'], maxLength: 64 }
+        complaint_id: { type: [string, 'null'], maxLength: 64 }
+        filename: { type: string, maxLength: 255 }
+        declared_content_type: { type: string, maxLength: 127 }
+        detected_content_type: { type: [string, 'null'], maxLength: 127 }
+        byte_length: { type: [integer, 'null'], minimum: 1 }
+        status: { $ref: '#/components/schemas/DocumentStatus' }
+        scan_status: { type: string, enum: [pending, scanning, clean, unsafe, failed] }
+        current_version: { type: integer, minimum: 1 }
+        safe_rejection_code: { type: [string, 'null'], enum: [unsupported_type, unsafe_file, size_mismatch, checksum_mismatch, scan_failed, null] }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+        version: { $ref: '#/components/schemas/Version' }
+    DownloadGrant:
+      type: object
+      additionalProperties: false
+      required: [method, url, expires_at, filename, content_type]
+      properties:
+        method: { type: string, const: GET }
+        url: { type: string, format: uri, writeOnly: true, maxLength: 4000 }
+        expires_at: { $ref: '#/components/schemas/Timestamp' }
+        filename: { type: string, maxLength: 255 }
+        content_type: { type: string, maxLength: 127 }
+    CreateDocumentAnalysis:
+      type: object
+      additionalProperties: false
+      required: [document_version, analysis_type, language, jurisdiction]
+      properties:
+        document_version: { type: integer, minimum: 1 }
+        analysis_type: { type: string, enum: [fact_extraction, plain_language_summary, issue_spotting, evidence_inventory] }
+        language: { $ref: '#/components/schemas/LanguageTag' }
+        jurisdiction: { $ref: '#/components/schemas/Jurisdiction' }
+    ProvenanceSpan:
+      type: object
+      additionalProperties: false
+      required: [document_version, page, start_offset, end_offset]
+      properties:
+        document_version: { type: integer, minimum: 1 }
+        page: { type: integer, minimum: 1 }
+        start_offset: { type: integer, minimum: 0 }
+        end_offset: { type: integer, minimum: 1 }
+        excerpt: { type: [string, 'null'], maxLength: 500 }
+    ExtractedField:
+      type: object
+      additionalProperties: false
+      required: [field_name, value, confidence, confirmation_status, spans]
+      properties:
+        field_name: { type: string, maxLength: 100 }
+        value:
+          description: Schema-defined extracted value; sensitive content remains access controlled.
+        confidence: { type: number, minimum: 0, maximum: 1 }
+        confirmation_status: { type: string, enum: [unreviewed, user_confirmed, user_corrected, lawyer_reviewed, unresolved] }
+        spans:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/ProvenanceSpan' }
+    DocumentAnalysis:
+      type: object
+      additionalProperties: false
+      required: [id, document_id, document_version, analysis_type, status, findings, extracted_fields, limitations, created_at, updated_at]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        document_id: { $ref: '#/components/schemas/OpaqueId' }
+        document_version: { type: integer, minimum: 1 }
+        analysis_type: { type: string, maxLength: 64 }
+        status: { type: string, enum: [queued, running, complete, failed, needs_review] }
+        findings:
+          type: array
+          maxItems: 100
+          items: { type: string, maxLength: 2000 }
+        extracted_fields:
+          type: array
+          maxItems: 500
+          items: { $ref: '#/components/schemas/ExtractedField' }
+        limitations:
+          type: array
+          maxItems: 50
+          items: { type: string, maxLength: 500 }
+        disclaimer: { oneOf: [{ $ref: '#/components/schemas/LegalInformationDisclaimer' }, { type: 'null' }] }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+
+    GeneratedDocumentStatus:
+      type: string
+      enum: [draft, generation_queued, generated, needs_review, review_requested, lawyer_reviewed, exported, deletion_pending]
+    CreateGeneratedDocument:
+      type: object
+      additionalProperties: false
+      required: [template_code, template_version, language, jurisdiction, facts]
+      properties:
+        template_code: { type: string, pattern: '^[a-z][a-z0-9_]{2,63}$' }
+        template_version: { type: string, maxLength: 64 }
+        language: { $ref: '#/components/schemas/LanguageTag' }
+        jurisdiction: { $ref: '#/components/schemas/Jurisdiction' }
+        case_id: { type: [string, 'null'], maxLength: 64 }
+        complaint_id: { type: [string, 'null'], maxLength: 64 }
+        source_document_ids:
+          type: array
+          uniqueItems: true
+          maxItems: 50
+          items: { $ref: '#/components/schemas/OpaqueId' }
+        facts:
+          type: object
+          maxProperties: 200
+          additionalProperties: true
+          description: Template-schema-validated user facts; the service never invents missing required values.
+    UpdateGeneratedDocument:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        facts:
+          type: object
+          maxProperties: 200
+          additionalProperties: true
+        source_document_ids:
+          type: array
+          uniqueItems: true
+          maxItems: 50
+          items: { $ref: '#/components/schemas/OpaqueId' }
+    GeneratedDocumentVersion:
+      type: object
+      additionalProperties: false
+      required: [version, status, unresolved_fields, review_status, generated_at]
+      properties:
+        version: { type: integer, minimum: 1 }
+        status: { type: string, enum: [generated, needs_review, lawyer_reviewed, export_ready] }
+        preview_text: { type: [string, 'null'], maxLength: 100000 }
+        unresolved_fields:
+          type: array
+          maxItems: 200
+          items: { type: string, maxLength: 100 }
+        source_citations:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/SourceCitation' }
+        review_status: { type: string, enum: [not_reviewed, review_requested, lawyer_reviewed] }
+        reviewer_id: { type: [string, 'null'], maxLength: 64 }
+        reviewed_at: { type: ['string', 'null'], format: date-time }
+        generated_at: { $ref: '#/components/schemas/Timestamp' }
+    GeneratedDocument:
+      type: object
+      additionalProperties: false
+      required: [id, owner_id, template_code, template_version, language, jurisdiction, status, disclaimer, created_at, updated_at, version]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        owner_id: { $ref: '#/components/schemas/OpaqueId' }
+        template_code: { type: string, maxLength: 64 }
+        template_version: { type: string, maxLength: 64 }
+        language: { $ref: '#/components/schemas/LanguageTag' }
+        jurisdiction: { $ref: '#/components/schemas/Jurisdiction' }
+        case_id: { type: [string, 'null'], maxLength: 64 }
+        complaint_id: { type: [string, 'null'], maxLength: 64 }
+        status: { $ref: '#/components/schemas/GeneratedDocumentStatus' }
+        current_version: { oneOf: [{ $ref: '#/components/schemas/GeneratedDocumentVersion' }, { type: 'null' }] }
+        disclaimer: { $ref: '#/components/schemas/LegalInformationDisclaimer' }
+        filing_ready: { type: boolean, const: false, description: Platform generation alone never certifies filing readiness. }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+        version: { $ref: '#/components/schemas/Version' }
+    GeneratedDocumentPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/GeneratedDocument' } }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    ExportGeneratedDocumentRequest:
+      type: object
+      additionalProperties: false
+      required: [document_version, format, include_disclaimer]
+      properties:
+        document_version: { type: integer, minimum: 1 }
+        format: { type: string, enum: [pdf, docx] }
+        include_disclaimer: { type: boolean, const: true }
+        acknowledge_unresolved_fields: { type: boolean, default: false }
+
+    ComplaintStatus:
+      type: string
+      enum: [draft_not_submitted, ready_for_review, delivery_queued, sent_to_configured_provider, delivery_acknowledged, external_status_unknown, closed, cancelled]
+    CreateComplaint:
+      type: object
+      additionalProperties: false
+      required: [category, respondent_name, jurisdiction, description, requested_resolution]
+      properties:
+        category: { type: string, minLength: 2, maxLength: 80 }
+        respondent_name: { type: string, minLength: 1, maxLength: 300 }
+        jurisdiction: { $ref: '#/components/schemas/Jurisdiction' }
+        description: { type: string, minLength: 10, maxLength: 30000 }
+        requested_resolution: { type: string, minLength: 1, maxLength: 5000 }
+        event_date: { type: ['string', 'null'], format: date }
+        document_ids:
+          type: array
+          uniqueItems: true
+          maxItems: 50
+          items: { $ref: '#/components/schemas/OpaqueId' }
+    UpdateComplaint:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        category: { type: string, minLength: 2, maxLength: 80 }
+        respondent_name: { type: string, minLength: 1, maxLength: 300 }
+        description: { type: string, minLength: 10, maxLength: 30000 }
+        requested_resolution: { type: string, minLength: 1, maxLength: 5000 }
+        event_date: { type: ['string', 'null'], format: date }
+        document_ids:
+          type: array
+          uniqueItems: true
+          maxItems: 50
+          items: { $ref: '#/components/schemas/OpaqueId' }
+    ComplaintExternalState:
+      type: object
+      additionalProperties: false
+      required: [adapter_configured, submission_requested, delivery_status, acceptance_confirmed]
+      properties:
+        adapter_configured: { type: boolean }
+        destination_code: { type: [string, 'null'], maxLength: 80 }
+        submission_requested: { type: boolean }
+        delivery_status: { type: string, enum: [not_requested, queued, sent, acknowledged, failed, unknown] }
+        acceptance_confirmed:
+          type: boolean
+          description: True only from an authoritative configured provider event, never merely an HTTP send response.
+        external_reference: { type: [string, 'null'], maxLength: 200 }
+        last_checked_at: { type: ['string', 'null'], format: date-time }
+    Complaint:
+      type: object
+      additionalProperties: false
+      required: [id, owner_id, category, respondent_name, jurisdiction, description, requested_resolution, status, external_state, created_at, updated_at, version]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        owner_id: { $ref: '#/components/schemas/OpaqueId' }
+        category: { type: string, maxLength: 80 }
+        respondent_name: { type: string, maxLength: 300 }
+        jurisdiction: { $ref: '#/components/schemas/Jurisdiction' }
+        description: { type: string, maxLength: 30000 }
+        requested_resolution: { type: string, maxLength: 5000 }
+        status: { $ref: '#/components/schemas/ComplaintStatus' }
+        document_ids:
+          type: array
+          items: { $ref: '#/components/schemas/OpaqueId' }
+        external_state: { $ref: '#/components/schemas/ComplaintExternalState' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+        version: { $ref: '#/components/schemas/Version' }
+    ComplaintPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Complaint' } }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    SubmitComplaintRequest:
+      type: object
+      additionalProperties: false
+      required: [destination_code, preview_hash, consent_record_id, confirmed_payload_version]
+      properties:
+        destination_code: { type: string, pattern: '^[a-z][a-z0-9_-]{1,63}$' }
+        preview_hash: { type: string, pattern: '^[a-fA-F0-9]{64}$' }
+        consent_record_id: { $ref: '#/components/schemas/OpaqueId' }
+        confirmed_payload_version: { type: integer, minimum: 1 }
+
+    CaseStatus:
+      type: string
+      enum: [open, on_hold, closed, archived, deletion_pending]
+    CreateCase:
+      type: object
+      additionalProperties: false
+      required: [title, topic, jurisdiction]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        topic: { type: string, minLength: 2, maxLength: 80 }
+        jurisdiction: { $ref: '#/components/schemas/Jurisdiction' }
+        complaint_id: { type: [string, 'null'], maxLength: 64 }
+        sensitivity_flags:
+          type: array
+          uniqueItems: true
+          maxItems: 20
+          items: { type: string, enum: [minor_involved, violence, criminal_allegation, health, financial, identity_document, high_profile, other_restricted] }
+    UpdateCase:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        status: { $ref: '#/components/schemas/CaseStatus' }
+        sensitivity_flags:
+          type: array
+          uniqueItems: true
+          maxItems: 20
+          items: { type: string, maxLength: 64 }
+    CasePermission:
+      type: string
+      enum: [view_metadata, view_documents, comment, manage_tasks, invite, export]
+    CaseParticipant:
+      type: object
+      additionalProperties: false
+      required: [id, case_id, participant_type, role, permissions, status, added_at]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        case_id: { $ref: '#/components/schemas/OpaqueId' }
+        user_id: { type: [string, 'null'], maxLength: 64 }
+        participant_type: { type: string, enum: [owner, citizen, lawyer, representative, external_contact] }
+        role: { type: string, maxLength: 64 }
+        permissions:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/CasePermission' }
+        status: { type: string, enum: [invited, active, declined, removed] }
+        representation_status:
+          type: string
+          enum: [not_applicable, not_established, onboarding_pending, separately_confirmed]
+        added_at: { $ref: '#/components/schemas/Timestamp' }
+        removed_at: { type: ['string', 'null'], format: date-time }
+    AddCaseParticipant:
+      type: object
+      additionalProperties: false
+      required: [participant_type, role, permissions]
+      properties:
+        user_id: { type: [string, 'null'], maxLength: 64 }
+        invite_identifier: { type: [string, 'null'], maxLength: 254 }
+        participant_type: { type: string, enum: [citizen, lawyer, representative, external_contact] }
+        role: { type: string, minLength: 2, maxLength: 64 }
+        permissions:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/CasePermission' }
+        consent_record_id: { type: [string, 'null'], maxLength: 64 }
+      oneOf:
+        - required: [user_id]
+        - required: [invite_identifier]
+    Case:
+      type: object
+      additionalProperties: false
+      required: [id, title, topic, jurisdiction, status, current_user_permissions, participants, created_at, updated_at, version]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        title: { type: string, maxLength: 200 }
+        topic: { type: string, maxLength: 80 }
+        jurisdiction: { $ref: '#/components/schemas/Jurisdiction' }
+        status: { $ref: '#/components/schemas/CaseStatus' }
+        sensitivity_flags: { type: array, items: { type: string, maxLength: 64 } }
+        current_user_permissions:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/CasePermission' }
+        participants:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/CaseParticipant' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+        closed_at: { type: ['string', 'null'], format: date-time }
+        version: { $ref: '#/components/schemas/Version' }
+    CasePage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Case' } }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    CreateCaseTask:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 300 }
+        description: { type: [string, 'null'], maxLength: 3000 }
+        assignee_id: { type: [string, 'null'], maxLength: 64 }
+        due_at: { type: ['string', 'null'], format: date-time }
+        due_timezone: { type: [string, 'null'], maxLength: 64 }
+        source: { type: string, enum: [user_entered, lawyer_entered, workflow_suggestion] }
+    CaseTask:
+      type: object
+      additionalProperties: false
+      required: [id, case_id, title, status, source, is_guaranteed_legal_deadline, created_at, version]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        case_id: { $ref: '#/components/schemas/OpaqueId' }
+        title: { type: string, maxLength: 300 }
+        description: { type: [string, 'null'], maxLength: 3000 }
+        assignee_id: { type: [string, 'null'], maxLength: 64 }
+        due_at: { type: ['string', 'null'], format: date-time }
+        due_timezone: { type: [string, 'null'], maxLength: 64 }
+        status: { type: string, enum: [open, in_progress, completed, cancelled] }
+        source: { type: string, enum: [user_entered, lawyer_entered, workflow_suggestion] }
+        is_guaranteed_legal_deadline: { type: boolean, const: false }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        version: { $ref: '#/components/schemas/Version' }
+
+    ConsultationMode:
+      type: string
+      enum: [video, phone, in_person]
+    VerificationStatus:
+      type: string
+      enum: [submitted, pending_review, more_information_required, verified, rejected, expired, revoked]
+    VerificationSummary:
+      type: object
+      additionalProperties: false
+      required: [status, scope_statement]
+      properties:
+        status: { $ref: '#/components/schemas/VerificationStatus' }
+        scope_statement:
+          type: string
+          maxLength: 500
+          description: Plain-language statement of what was checked; never a guarantee of conduct or outcome.
+        authority_name: { type: [string, 'null'], maxLength: 200 }
+        checked_at: { type: ['string', 'null'], format: date-time }
+        expires_at: { type: ['string', 'null'], format: date-time }
+    LawyerProfile:
+      type: object
+      additionalProperties: false
+      required: [id, public_name, languages, topics, jurisdictions, consultation_modes, verification, profile_status, outcome_guaranteed]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        public_name: { type: string, maxLength: 200 }
+        biography: { type: [string, 'null'], maxLength: 5000 }
+        languages:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/LanguageTag' }
+        topics:
+          type: array
+          maxItems: 50
+          items: { type: string, maxLength: 80 }
+        jurisdictions:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: '#/components/schemas/Jurisdiction' }
+        consultation_modes:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/ConsultationMode' }
+        fee_from: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
+        verification: { $ref: '#/components/schemas/VerificationSummary' }
+        profile_status: { type: string, enum: [draft, public, hidden, suspended] }
+        outcome_guaranteed: { type: boolean, const: false }
+    LawyerPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, ranking_disclosure]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/LawyerProfile' } }
+        page: { $ref: '#/components/schemas/PageInfo' }
+        ranking_disclosure: { type: string, maxLength: 1000 }
+    CreateLawyerVerification:
+      type: object
+      additionalProperties: false
+      required: [profile_id, declared_authority, declared_enrolment_identifier, evidence_document_ids, consent_to_verification]
+      properties:
+        profile_id: { $ref: '#/components/schemas/OpaqueId' }
+        declared_authority: { type: string, minLength: 2, maxLength: 200 }
+        declared_enrolment_identifier: { type: string, minLength: 2, maxLength: 200, writeOnly: true }
+        evidence_document_ids:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { $ref: '#/components/schemas/OpaqueId' }
+        consent_to_verification: { type: boolean, const: true }
+    LawyerVerification:
+      type: object
+      additionalProperties: false
+      required: [id, profile_id, status, declared_authority, submitted_at, updated_at, version]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        profile_id: { $ref: '#/components/schemas/OpaqueId' }
+        status: { $ref: '#/components/schemas/VerificationStatus' }
+        declared_authority: { type: string, maxLength: 200 }
+        masked_enrolment_identifier: { type: [string, 'null'], maxLength: 200 }
+        scope_statement: { type: [string, 'null'], maxLength: 500 }
+        safe_reason_code: { type: [string, 'null'], maxLength: 64 }
+        checked_at: { type: ['string', 'null'], format: date-time }
+        expires_at: { type: ['string', 'null'], format: date-time }
+        submitted_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+        version: { $ref: '#/components/schemas/Version' }
+    LawyerVerificationPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/LawyerVerification' } }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    DecideLawyerVerification:
+      type: object
+      additionalProperties: false
+      required: [decision, reason, authority_check_reference, policy_version]
+      properties:
+        decision: { type: string, enum: [verified, rejected, more_information_required, revoked] }
+        reason: { type: string, minLength: 10, maxLength: 3000 }
+        authority_check_reference: { type: string, minLength: 2, maxLength: 500 }
+        policy_version: { type: string, minLength: 1, maxLength: 64 }
+        scope_statement: { type: [string, 'null'], maxLength: 500 }
+        expires_at: { type: ['string', 'null'], format: date-time }
+    AvailabilitySlot:
+      type: object
+      additionalProperties: false
+      required: [id, lawyer_id, starts_at, ends_at, timezone, mode, status, version]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        lawyer_id: { $ref: '#/components/schemas/OpaqueId' }
+        starts_at: { $ref: '#/components/schemas/Timestamp' }
+        ends_at: { $ref: '#/components/schemas/Timestamp' }
+        timezone: { type: string, maxLength: 64 }
+        mode: { $ref: '#/components/schemas/ConsultationMode' }
+        status: { type: string, enum: [available, held, booked, unavailable] }
+        fee: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
+        version: { $ref: '#/components/schemas/Version' }
+
+    AppointmentStatus:
+      type: string
+      enum: [requested, pending_payment, confirmed, reschedule_requested, cancelled, completed, no_show, payment_failed]
+    CreateAppointment:
+      type: object
+      additionalProperties: false
+      required: [lawyer_id, slot_id, mode, agenda, policy_version]
+      properties:
+        lawyer_id: { $ref: '#/components/schemas/OpaqueId' }
+        slot_id: { $ref: '#/components/schemas/OpaqueId' }
+        mode: { $ref: '#/components/schemas/ConsultationMode' }
+        agenda: { type: string, minLength: 1, maxLength: 5000 }
+        case_id: { type: [string, 'null'], maxLength: 64 }
+        shared_document_ids:
+          type: array
+          uniqueItems: true
+          maxItems: 20
+          items: { $ref: '#/components/schemas/OpaqueId' }
+        policy_version: { type: string, minLength: 1, maxLength: 64 }
+    UpdateAppointment:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        agenda: { type: string, minLength: 1, maxLength: 5000 }
+        shared_document_ids:
+          type: array
+          uniqueItems: true
+          maxItems: 20
+          items: { $ref: '#/components/schemas/OpaqueId' }
+        requested_slot_id: { type: string, minLength: 8, maxLength: 64 }
+    Appointment:
+      type: object
+      additionalProperties: false
+      required: [id, citizen_id, lawyer_id, slot_id, mode, starts_at, ends_at, timezone, status, payment_required, representation_status, policy_version, created_at, updated_at, version]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        citizen_id: { $ref: '#/components/schemas/OpaqueId' }
+        lawyer_id: { $ref: '#/components/schemas/OpaqueId' }
+        slot_id: { $ref: '#/components/schemas/OpaqueId' }
+        case_id: { type: [string, 'null'], maxLength: 64 }
+        mode: { $ref: '#/components/schemas/ConsultationMode' }
+        starts_at: { $ref: '#/components/schemas/Timestamp' }
+        ends_at: { $ref: '#/components/schemas/Timestamp' }
+        timezone: { type: string, maxLength: 64 }
+        status: { $ref: '#/components/schemas/AppointmentStatus' }
+        payment_required: { type: boolean }
+        payment_id: { type: [string, 'null'], maxLength: 64 }
+        representation_status:
+          type: string
+          enum: [not_established, onboarding_pending, separately_confirmed]
+        policy_version: { type: string, maxLength: 64 }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+        version: { $ref: '#/components/schemas/Version' }
+    AppointmentPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Appointment' } }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    PaymentStatus:
+      type: string
+      enum: [created, provider_pending, authorized, paid, failed, cancelled, refund_pending, partially_refunded, refunded, disputed, reconciliation_required]
+    CreatePaymentIntent:
+      type: object
+      additionalProperties: false
+      required: [appointment_id, provider_code, return_url]
+      properties:
+        appointment_id: { $ref: '#/components/schemas/OpaqueId' }
+        provider_code: { type: string, pattern: '^[a-z][a-z0-9_-]{1,31}$' }
+        return_url: { type: string, format: uri, maxLength: 1000 }
+    Payment:
+      type: object
+      additionalProperties: false
+      required: [id, appointment_id, amount, status, provider_code, reconciliation_status, created_at, updated_at]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        appointment_id: { $ref: '#/components/schemas/OpaqueId' }
+        amount: { $ref: '#/components/schemas/Money' }
+        fee_breakdown:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [label, amount]
+            properties:
+              label: { type: string, maxLength: 100 }
+              amount: { $ref: '#/components/schemas/Money' }
+        status: { $ref: '#/components/schemas/PaymentStatus' }
+        provider_code: { type: string, maxLength: 32 }
+        masked_provider_reference: { type: [string, 'null'], maxLength: 200 }
+        reconciliation_status: { type: string, enum: [pending, matched, mismatch, manual_review] }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+    PaymentIntentResult:
+      type: object
+      additionalProperties: false
+      required: [payment, expires_at]
+      properties:
+        payment: { $ref: '#/components/schemas/Payment' }
+        provider_client_token: { type: [string, 'null'], writeOnly: true, maxLength: 4000 }
+        provider_redirect_url: { type: ['string', 'null'], format: uri, writeOnly: true, maxLength: 4000 }
+        expires_at: { $ref: '#/components/schemas/Timestamp' }
+
+    LearningResource:
+      type: object
+      additionalProperties: false
+      required: [id, version, title, summary, content, language, topic, jurisdictions, source_citations, reviewed_at, disclaimer]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        version: { type: string, maxLength: 64 }
+        title: { type: string, maxLength: 300 }
+        summary: { type: string, maxLength: 1000 }
+        content: { type: string, maxLength: 200000 }
+        language: { $ref: '#/components/schemas/LanguageTag' }
+        topic: { type: string, maxLength: 80 }
+        jurisdictions:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: '#/components/schemas/Jurisdiction' }
+        source_citations:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { $ref: '#/components/schemas/SourceCitation' }
+        reviewed_at: { $ref: '#/components/schemas/Timestamp' }
+        expires_at: { type: ['string', 'null'], format: date-time }
+        disclaimer: { $ref: '#/components/schemas/LegalInformationDisclaimer' }
+    LearningResourcePage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/LearningResource' } }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    UpdateLearningProgress:
+      type: object
+      additionalProperties: false
+      required: [state, percent]
+      properties:
+        state: { type: string, enum: [not_started, in_progress, completed] }
+        percent: { type: integer, minimum: 0, maximum: 100 }
+        quiz_answers:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [question_id, answer_id]
+            properties:
+              question_id: { $ref: '#/components/schemas/OpaqueId' }
+              answer_id: { $ref: '#/components/schemas/OpaqueId' }
+    LearningProgress:
+      type: object
+      additionalProperties: false
+      required: [resource_id, resource_version, state, percent, updated_at, version]
+      properties:
+        resource_id: { $ref: '#/components/schemas/OpaqueId' }
+        resource_version: { type: string, maxLength: 64 }
+        state: { type: string, enum: [not_started, in_progress, completed] }
+        percent: { type: integer, minimum: 0, maximum: 100 }
+        quiz_score: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+        version: { $ref: '#/components/schemas/Version' }
+
+    Notification:
+      type: object
+      additionalProperties: false
+      required: [id, category, title, body, action_url, status, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        category: { type: string, enum: [security, appointment, payment, complaint, case, document, privacy, verification, moderation, learning, system] }
+        title: { type: string, maxLength: 200 }
+        body:
+          type: string
+          maxLength: 1000
+          description: In-app detail; outbound templates remain neutral and exclude legal content by default.
+        action_url:
+          type: string
+          maxLength: 1000
+          description: Same-origin allowlisted relative path; never an arbitrary model/provider URL.
+        status: { type: string, enum: [unread, read, archived] }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        read_at: { type: ['string', 'null'], format: date-time }
+    NotificationPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Notification' } }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    ModerationStatus:
+      type: string
+      enum: [submitted, triaged, assigned, under_review, actioned, no_violation, appealed, closed]
+    CreateModerationReport:
+      type: object
+      additionalProperties: false
+      required: [target_type, target_id, category, description]
+      properties:
+        target_type: { type: string, enum: [user, lawyer_profile, chat_message, learning_resource, generated_document, other] }
+        target_id: { $ref: '#/components/schemas/OpaqueId' }
+        category: { type: string, enum: [harassment, impersonation, fraud, unsafe_content, privacy, inaccurate_legal_information, professional_conduct, spam, other] }
+        description: { type: string, minLength: 5, maxLength: 5000 }
+        evidence_document_ids:
+          type: array
+          uniqueItems: true
+          maxItems: 20
+          items: { $ref: '#/components/schemas/OpaqueId' }
+    ModerationReport:
+      type: object
+      additionalProperties: false
+      required: [id, target_type, target_id, category, status, priority, submitted_at, updated_at]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        target_type: { type: string, maxLength: 64 }
+        target_id: { $ref: '#/components/schemas/OpaqueId' }
+        category: { type: string, maxLength: 64 }
+        status: { $ref: '#/components/schemas/ModerationStatus' }
+        priority: { type: string, enum: [low, normal, high, urgent] }
+        safe_outcome: { type: [string, 'null'], maxLength: 1000 }
+        appeal_available: { type: boolean, default: false }
+        submitted_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+    ModerationReportPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/ModerationReport' } }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    DecideModerationReport:
+      type: object
+      additionalProperties: false
+      required: [decision, reason, policy_version]
+      properties:
+        decision: { type: string, enum: [no_violation, warn, restrict, suspend, remove_content, restore_content, escalate] }
+        reason: { type: string, minLength: 10, maxLength: 3000 }
+        policy_version: { type: string, minLength: 1, maxLength: 64 }
+        action_expires_at: { type: ['string', 'null'], format: date-time }
+        appeal_available: { type: boolean }
+    SuspendUserRequest:
+      type: object
+      additionalProperties: false
+      required: [reason, policy_version, ends_at, second_approval_reference]
+      properties:
+        reason: { type: string, minLength: 10, maxLength: 3000 }
+        policy_version: { type: string, minLength: 1, maxLength: 64 }
+        ends_at: { type: ['string', 'null'], format: date-time }
+        second_approval_reference: { type: string, minLength: 8, maxLength: 128 }
+
+    KnowledgeStatus:
+      type: string
+      enum: [draft, ingested, review_pending, approved, published, superseded, withdrawn, expired, rejected]
+    CreateKnowledgeSource:
+      type: object
+      additionalProperties: false
+      required: [title, publisher, authority_level, canonical_reference, jurisdictions, topics, language]
+      properties:
+        title: { type: string, minLength: 3, maxLength: 500 }
+        publisher: { type: string, minLength: 2, maxLength: 300 }
+        authority_level: { type: string, enum: [primary_official, official_guidance, approved_secondary] }
+        canonical_reference: { type: string, minLength: 3, maxLength: 1000 }
+        jurisdictions:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: '#/components/schemas/Jurisdiction' }
+        topics:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { type: string, maxLength: 80 }
+        language: { $ref: '#/components/schemas/LanguageTag' }
+    UpdateKnowledgeSource:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 3, maxLength: 500 }
+        publisher: { type: string, minLength: 2, maxLength: 300 }
+        authority_level: { type: string, enum: [primary_official, official_guidance, approved_secondary] }
+        canonical_reference: { type: string, minLength: 3, maxLength: 1000 }
+        jurisdictions:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: '#/components/schemas/Jurisdiction' }
+        topics:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { type: string, maxLength: 80 }
+    KnowledgeSourceVersion:
+      type: object
+      additionalProperties: false
+      required: [id, source_id, version_label, checksum_sha256, status, acquired_at, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        source_id: { $ref: '#/components/schemas/OpaqueId' }
+        version_label: { type: string, maxLength: 100 }
+        checksum_sha256: { type: string, pattern: '^[a-fA-F0-9]{64}$' }
+        status: { $ref: '#/components/schemas/KnowledgeStatus' }
+        publication_date: { type: ['string', 'null'], format: date }
+        effective_from: { type: ['string', 'null'], format: date }
+        effective_to: { type: ['string', 'null'], format: date }
+        review_expires_at: { type: ['string', 'null'], format: date-time }
+        acquired_at: { $ref: '#/components/schemas/Timestamp' }
+        reviewed_at: { type: ['string', 'null'], format: date-time }
+        published_at: { type: ['string', 'null'], format: date-time }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+    KnowledgeSource:
+      type: object
+      additionalProperties: false
+      required: [id, title, publisher, authority_level, canonical_reference, jurisdictions, topics, language, status, versions, created_at, updated_at, version]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        title: { type: string, maxLength: 500 }
+        publisher: { type: string, maxLength: 300 }
+        authority_level: { type: string, enum: [primary_official, official_guidance, approved_secondary] }
+        canonical_reference: { type: string, maxLength: 1000 }
+        jurisdictions:
+          type: array
+          items: { $ref: '#/components/schemas/Jurisdiction' }
+        topics: { type: array, items: { type: string, maxLength: 80 } }
+        language: { $ref: '#/components/schemas/LanguageTag' }
+        status: { $ref: '#/components/schemas/KnowledgeStatus' }
+        versions:
+          type: array
+          maxItems: 200
+          items: { $ref: '#/components/schemas/KnowledgeSourceVersion' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+        version: { $ref: '#/components/schemas/Version' }
+    KnowledgeSourcePage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/KnowledgeSource' } }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    CreateKnowledgeSourceVersion:
+      type: object
+      additionalProperties: false
+      required: [version_label, checksum_sha256, acquisition_method, content_reference, acquired_at]
+      properties:
+        version_label: { type: string, minLength: 1, maxLength: 100 }
+        checksum_sha256: { type: string, pattern: '^[a-fA-F0-9]{64}$' }
+        acquisition_method: { type: string, enum: [manual_upload, approved_connector, verified_url] }
+        content_reference:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Authorized internal document ID or allowlisted source reference, never an arbitrary server fetch URL.
+        publication_date: { type: ['string', 'null'], format: date }
+        effective_from: { type: ['string', 'null'], format: date }
+        effective_to: { type: ['string', 'null'], format: date }
+        acquired_at: { $ref: '#/components/schemas/Timestamp' }
+    PublishKnowledgeVersion:
+      type: object
+      additionalProperties: false
+      required: [review_reference, independent_approval_reference, review_expires_at, change_note]
+      properties:
+        review_reference: { type: string, minLength: 8, maxLength: 128 }
+        independent_approval_reference: { type: string, minLength: 8, maxLength: 128 }
+        review_expires_at: { type: string, format: date-time }
+        change_note: { type: string, minLength: 10, maxLength: 3000 }
+        required_golden_suite_version: { type: [string, 'null'], maxLength: 100 }
+
+    AuditEvent:
+      type: object
+      additionalProperties: false
+      required: [id, occurred_at, actor_type, action, target_type, outcome, request_id, data_classification]
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        occurred_at: { $ref: '#/components/schemas/Timestamp' }
+        actor_type: { type: string, enum: [user, staff, service, provider] }
+        actor_id: { type: [string, 'null'], maxLength: 64 }
+        action: { type: string, maxLength: 100 }
+        target_type: { type: string, maxLength: 100 }
+        target_id: { type: [string, 'null'], maxLength: 64 }
+        outcome: { type: string, enum: [succeeded, denied, failed, queued] }
+        reason_code: { type: [string, 'null'], maxLength: 64 }
+        request_id: { type: string, maxLength: 100 }
+        correlation_id: { type: [string, 'null'], maxLength: 100 }
+        data_classification: { type: string, enum: [public, internal, confidential, restricted_legal, security_critical] }
+        change_digest:
+          type: [string, 'null']
+          maxLength: 256
+          description: Integrity-safe field/change digest; never a raw secret, prompt, or document body.
+    AuditEventPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AuditEvent' } }
+        page: { $ref: '#/components/schemas/PageInfo' }

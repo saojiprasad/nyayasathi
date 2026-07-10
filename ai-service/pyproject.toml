@@ -1,0 +1,51 @@
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "nyayasathi-ai-service"
+version = "0.1.0"
+description = "Safety-first retrieval and document intelligence service for NyayaSathi"
+requires-python = ">=3.12"
+dependencies = [
+  "asyncpg==0.30.0",
+  "fastapi==0.115.12",
+  "httpx==0.28.1",
+  "prometheus-client==0.21.1",
+  "pydantic==2.11.3",
+  "pydantic-settings==2.8.1",
+  "python-multipart==0.0.20",
+  "structlog==25.2.0",
+  "uvicorn[standard]==0.34.1",
+]
+
+[project.optional-dependencies]
+dev = [
+  "mypy==1.15.0",
+  "pytest==8.3.5",
+  "pytest-asyncio==0.26.0",
+  "ruff==0.11.5",
+]
+
+[project.scripts]
+nyaya-ingest = "app.cli.ingest:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "S"]
+ignore = ["E501", "S101"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]

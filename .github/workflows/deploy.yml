@@ -1,0 +1,60 @@
+name: Deploy approved release
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [staging, production]
+        required: true
+      image_tag:
+        description: Immutable release tag approved by security checks
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+        with: {version: v1.32.3}
+      - name: Configure cluster credential
+        env:
+          KUBE_CONFIG_B64: ${{ secrets.KUBE_CONFIG_B64 }}
+        run: |
+          test -n "$KUBE_CONFIG_B64"
+          umask 077
+          echo "$KUBE_CONFIG_B64" | base64 --decode > "$RUNNER_TEMP/kubeconfig"
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+      - name: Render approved images and validate server-side
+        env:
+          OVERLAY: infrastructure/kubernetes/overlays/${{ inputs.environment }}
+          REGISTRY: ${{ vars.CONTAINER_REGISTRY }}
+          TAG: ${{ inputs.image_tag }}
+        run: |
+          case "$REGISTRY" in ''|*[!A-Za-z0-9._:/-]*) echo "Invalid registry" >&2; exit 1;; esac
+          case "$TAG" in ''|*[!A-Za-z0-9._-]*) echo "Invalid image tag" >&2; exit 1;; esac
+          kubectl kustomize "$OVERLAY" > "$RUNNER_TEMP/release.yaml"
+          sed -i "s#ghcr.io/replace-me/nyayasathi-web:0.1.0#$REGISTRY/nyayasathi-web:$TAG#g" "$RUNNER_TEMP/release.yaml"
+          sed -i "s#ghcr.io/replace-me/nyayasathi-gateway:0.1.0#$REGISTRY/nyayasathi-gateway:$TAG#g" "$RUNNER_TEMP/release.yaml"
+          sed -i "s#ghcr.io/replace-me/nyayasathi-identity:0.1.0#$REGISTRY/nyayasathi-identity:$TAG#g" "$RUNNER_TEMP/release.yaml"
+          sed -i "s#ghcr.io/replace-me/nyayasathi-platform:0.1.0#$REGISTRY/nyayasathi-platform:$TAG#g" "$RUNNER_TEMP/release.yaml"
+          sed -i "s#ghcr.io/replace-me/nyayasathi-ai:0.1.0#$REGISTRY/nyayasathi-ai:$TAG#g" "$RUNNER_TEMP/release.yaml"
+          if grep -E '\.invalid|replace-me' "$RUNNER_TEMP/release.yaml"; then
+            echo "Environment overlay still contains placeholder values" >&2
+            exit 1
+          fi
+          kubectl apply --dry-run=server -f "$RUNNER_TEMP/release.yaml"
+      - name: Apply the exact validated release
+        run: kubectl apply --server-side -f "$RUNNER_TEMP/release.yaml"
+      - name: Verify rollout
+        run: |
+          kubectl -n nyayasathi rollout status deployment/gateway --timeout=5m
+          kubectl -n nyayasathi rollout status deployment/identity --timeout=5m
+          kubectl -n nyayasathi rollout status deployment/platform --timeout=5m
+          kubectl -n nyayasathi rollout status deployment/ai --timeout=5m
+          kubectl -n nyayasathi rollout status deployment/web --timeout=5m

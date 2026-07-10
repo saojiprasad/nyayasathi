@@ -1,0 +1,28 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: gateway}
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app.kubernetes.io/name: gateway}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: identity}
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app.kubernetes.io/name: identity}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: platform}
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app.kubernetes.io/name: platform}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: ai}
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app.kubernetes.io/name: ai}}
+

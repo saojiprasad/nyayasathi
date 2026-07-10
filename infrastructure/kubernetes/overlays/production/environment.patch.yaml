@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: runtime-config}
+data:
+  APP_ENV: production
+  JWT_ISSUER: https://auth.production.example.invalid
+  REDIS_URL: rediss://redis.production.example.invalid:6379/0
+  KAFKA_BOOTSTRAP_SERVERS: kafka.production.example.invalid:9092
+  S3_ENDPOINT: https://objects.production.example.invalid
+  OPENSEARCH_URL: https://search.production.example.invalid
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: public}
+spec:
+  tls:
+    - hosts: [legal.production.example.invalid]
+      secretName: public-tls
+  rules:
+    - host: legal.production.example.invalid
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend: {service: {name: gateway, port: {name: http}}}
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: web, port: {name: http}}}
